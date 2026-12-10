@@ -1,0 +1,4289 @@
+﻿param(
+    [int]$DuracaoMinutos = 5,
+    [switch]$Quick,
+    [switch]$NoBrowser,
+    [switch]$NoGui,
+    [switch]$SemOtimizacao,
+    [switch]$SemLimpeza,
+    [switch]$SemAltoDesempenho
+)
+
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+function Write-Info($msg) { Write-Host "  $msg" -ForegroundColor Gray }
+function Write-Sec($msg)  { Write-Host "`n[$msg]" -ForegroundColor Cyan }
+function Write-Ok($msg)   { Write-Host "  [OK] $msg" -ForegroundColor Green }
+function Write-Warn($msg) { Write-Host "  [AVISO] $msg" -ForegroundColor Yellow }
+function Write-Err($msg)  { Write-Host "  [ERRO] $msg" -ForegroundColor Red }
+
+function Fmt-Inv($val, $digits) {
+    $fmt = "0"
+    if ($digits -gt 0) { $fmt = "0." + ("0" * $digits) }
+    return ([double]$val).ToString($fmt, [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Clean-CsvField($s) {
+    return (([string]$s) -replace ';', ',' -replace "`r|`n", ' ').Trim()
+}
+
+$ScriptDir = $PSScriptRoot
+if ([string]::IsNullOrEmpty($ScriptDir)) {
+    $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+}
+$KitRoot = Split-Path -Parent $ScriptDir
+$ArqDir  = Join-Path $KitRoot "arquivos_pesados"
+$ResDir  = Join-Path $KitRoot "resultados"
+
+if ($DuracaoMinutos -lt 1) { $DuracaoMinutos = 1 }
+$BenchStartTime = Get-Date
+
+try { Clear-Host } catch { }
+Write-Host "============================================================================" -ForegroundColor Blue
+Write-Host "  KIT PORTATIL DE BENCHMARK E ESTRESSE ADAPTATIVO (~$DuracaoMinutos MIN)" -ForegroundColor White
+Write-Host "============================================================================" -ForegroundColor Blue
+Write-Info ("Pasta do Kit : " + $KitRoot)
+if ($Quick) { Write-Warn "Modo -Quick ativado (bateria reduzida + estresse de ~18s para validacao rapida)." }
+
+# Detecta origem (disco local, pendrive ou rede)
+$OrigemKit = "Disco Local"
+try {
+    if ($KitRoot.StartsWith("\\")) {
+        $OrigemKit = "Rede (UNC)"
+        Write-Warn "Kit rodando pela REDE. Testes de disco usarao o disco interno (%TEMP%)."
+    } else {
+        $rootDrive = [System.IO.Path]::GetPathRoot($KitRoot)
+        $di = New-Object System.IO.DriveInfo($rootDrive)
+        if ($di.DriveType -eq [System.IO.DriveType]::Removable) {
+            $OrigemKit = "Pendrive / Removivel ($rootDrive)"
+            Write-Warn "Kit rodando de PENDRIVE ($rootDrive). Testes de disco usarao o disco interno (%TEMP%)."
+        } elseif ($di.DriveType -eq [System.IO.DriveType]::Network) {
+            $OrigemKit = "Unidade de Rede ($rootDrive)"
+            Write-Warn "Kit rodando de REDE ($rootDrive). Testes de disco usarao o disco interno (%TEMP%)."
+        } else {
+            $OrigemKit = "Disco Local ($rootDrive)"
+        }
+    }
+} catch { }
+
+# =============================================================================
+# MOTOR PRINCIPAL EM C# 5 (.NET Framework 4.x / PowerShell 5.1)
+# =============================================================================
+$coreCsharp = @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
+
+namespace KitBench
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    public class MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+        public MEMORYSTATUSEX()
+        {
+            this.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+        }
+    }
+
+    public class CpuSingleResult
+    {
+        public double ElapsedSeconds;
+        public double Score;
+        public long Checksum;
+    }
+
+    public class CpuMultiResult
+    {
+        public double Pass1Seconds;
+        public double Pass2Seconds;
+        public double TotalSeconds;
+        public double Score;
+        public double ThrottlingPct;
+    }
+
+    public class RaytraceResult
+    {
+        public int Width;
+        public int Height;
+        public double ElapsedSeconds;
+        public double MegaRaysPerSec;
+        public double Score;
+    }
+
+    public class ImageFilterResult
+    {
+        public int Width;
+        public int Height;
+        public double ElapsedSeconds;
+        public double MegaPixelsPerSec;
+        public double Score;
+    }
+
+    public class CryptoCompressResult
+    {
+        public int DataMB;
+        public double AesMBs;
+        public double Sha256MBs;
+        public double GzipMBs;
+    }
+
+    public class ErpSortResult
+    {
+        public int ItemCount;
+        public double ElapsedSeconds;
+        public double Score;
+        public long Checksum;
+    }
+
+    public class RamResult
+    {
+        public int BufferMB;
+        public double WriteGBs;
+        public double ReadGBs;
+        public double CopyGBs;
+        public double LatencyNs;
+    }
+
+    public class DiskResult
+    {
+        public bool UsedUnbuffered;
+        public int SeqSizeMB;
+        public double SeqWriteMBs;
+        public double SeqReadMBs;
+        public double RandReadIOPS;
+        public double RandReadMBs;
+        public double RandWriteIOPS;
+        public double RandWriteMBs;
+        public double RandReadQd8IOPS;
+        public double RandWriteQd8IOPS;
+        public double MixedDbIOPS;
+        public int SmallFilesCount;
+        public double SmallFilesSeconds;
+        public double SmallFilesPerSec;
+    }
+
+    public class KitFileBenchResult
+    {
+        public long CsvLines;
+        public double CsvSeconds;
+        public double CsvMBs;
+        public double CsvTotalSum;
+        public long JsonlLines;
+        public long JsonlErrors500;
+        public double JsonlSeconds;
+        public double JsonlMBs;
+        public int ZipEntries;
+        public double ZipExtractSeconds;
+        public double ZipCleanSeconds;
+        public double ZipCompressMBs;
+        public double VideoSizeMB;
+        public double VideoReadSeconds;
+        public double VideoReadMBs;
+        public double TifSizeMB;
+        public double TifReadSeconds;
+        public double TifReadMBs;
+    }
+
+    public class StressSample
+    {
+        public double ElapsedSec;
+        public int LoadPct;
+        public double CpuPct;
+        public double RamPct;
+        public double RamFreeMB;
+        public double ThroughputOpsPerSec;
+        public double NormThroughputPct;
+        public double MaxJitterMs;
+        public double AvgJitterMs;
+        public double DiskOpMs;
+        public double GpuFps;
+        public int GpuLevel;
+        public string ActionNote;
+    }
+
+    public class StressSummary
+    {
+        public double DurationSec;
+        public double AvgLoadPct;
+        public int MinLoadPct;
+        public double PeakOpsPerSec;
+        public double EndOpsPerSec;
+        public double ThermalStabilityPct;
+        public int ReductionsCount;
+        public int RecoveriesCount;
+        public double PeakRamMB;
+        public double MaxRamPct;
+        public double WorstJitterMs;
+        public double MaxDiskOpMs;
+        public bool GpuStressEnabled;
+        public double AvgGpuFps;
+        public int MaxGpuLevel;
+        public int GpuReductions;
+        public List<string> Bottlenecks;
+        public List<StressSample> Samples;
+        public List<string> Events;
+
+        public StressSummary()
+        {
+            Bottlenecks = new List<string>();
+            Samples = new List<StressSample>();
+            Events = new List<string>();
+        }
+    }
+
+    public class GlProbeInfo
+    {
+        public bool Success;
+        public string Vendor;
+        public string Renderer;
+        public string GlVersion;
+        public bool HasShaders;
+        public string Notes;
+    }
+
+    public class FurGlSample
+    {
+        public double ElapsedSec;
+        public double Fps;
+        public double FrameMs;
+        public int ShaderLevel;
+    }
+
+    public class FurGlResult
+    {
+        public bool Success;
+        public string Vendor;
+        public string Renderer;
+        public string GlVersion;
+        public int Width;
+        public int Height;
+        public double DurationSec;
+        public double AvgFps;
+        public double MinFps;
+        public double MaxFps;
+        public double P1LowFps;
+        public double AvgFrameMs;
+        public int MaxLevel;
+        public double AvgLevel;
+        public int Reductions;
+        public double GpuThermalStabilityPct;
+        public double FurScore;
+        public string Notes;
+        public List<FurGlSample> Samples;
+
+        public FurGlResult()
+        {
+            Samples = new List<FurGlSample>();
+        }
+    }
+
+    public class CleanupCategoryResult
+    {
+        public string Name;
+        public long FilesRemoved;
+        public long BytesFreed;
+        public long SkippedLocked;
+    }
+
+    public class CleanupSummary
+    {
+        public long TotalFilesRemoved;
+        public double TotalMBFreed;
+        public long TotalSkipped;
+        public List<CleanupCategoryResult> Categories;
+
+        public CleanupSummary()
+        {
+            Categories = new List<CleanupCategoryResult>();
+        }
+    }
+
+    public static class Runner
+    {
+        private const uint GENERIC_READ = 0x80000000u;
+        private const uint GENERIC_WRITE = 0x40000000u;
+        private const uint FILE_SHARE_RW = 0x00000003u;
+        private const uint CREATE_ALWAYS = 2u;
+        private const uint OPEN_EXISTING = 3u;
+        private const uint FILE_FLAG_NO_BUFFERING = 0x20000000u;
+        private const uint FILE_FLAG_WRITE_THROUGH = 0x80000000u;
+        private const uint FILE_FLAG_RANDOM_ACCESS = 0x10000000u;
+        private const uint MEM_COMMIT = 0x1000u;
+        private const uint MEM_RESERVE = 0x2000u;
+        private const uint MEM_RELEASE = 0x8000u;
+        private const uint PAGE_READWRITE = 0x04u;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetSystemTimes(out long lpIdleTime, out long lpKernelTime, out long lpUserTime);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(
+            string lpFileName,
+            uint dwDesiredAccess,
+            uint dwShareMode,
+            IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition,
+            uint dwFlagsAndAttributes,
+            IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool WriteFile(
+            SafeFileHandle hFile,
+            IntPtr lpBuffer,
+            uint nNumberOfBytesToWrite,
+            out uint lpNumberOfBytesWritten,
+            IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ReadFile(
+            SafeFileHandle hFile,
+            IntPtr lpBuffer,
+            uint nNumberOfBytesToRead,
+            out uint lpNumberOfBytesRead,
+            IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetFilePointerEx(
+            SafeFileHandle hFile,
+            long liDistanceToMove,
+            out long lpNewFilePointer,
+            uint dwMoveMethod);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr VirtualAlloc(
+            IntPtr lpAddress,
+            UIntPtr dwSize,
+            uint flAllocationType,
+            uint flProtect);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool VirtualFree(
+            IntPtr lpAddress,
+            UIntPtr dwSize,
+            uint dwFreeType);
+
+        [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
+        private static extern uint PowerSetActiveOverlayScheme(ref Guid OverlaySchemeGuid);
+
+        public static bool TrySetBestPerformanceOverlay()
+        {
+            try
+            {
+                Guid bestPerf = new Guid("ded574b5-45a0-4f42-8737-46345c09c238");
+                return PowerSetActiveOverlayScheme(ref bestPerf) == 0u;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void CleanDirectorySafe(string rootPath, string excludePrefix, out long filesRemoved, out long bytesFreed, out long skipped)
+        {
+            filesRemoved = 0;
+            bytesFreed = 0;
+            skipped = 0;
+            if (string.IsNullOrEmpty(rootPath) || !Directory.Exists(rootPath)) return;
+            try
+            {
+                if ((File.GetAttributes(rootPath) & FileAttributes.ReparsePoint) != 0) return;
+            }
+            catch
+            {
+                return;
+            }
+
+            Stack<string> stack = new Stack<string>();
+            List<string> dirsToPrune = new List<string>();
+            stack.Push(rootPath);
+
+            while (stack.Count > 0)
+            {
+                string dir = stack.Pop();
+                string[] files = null;
+                try { files = Directory.GetFiles(dir); } catch { files = null; }
+                if (files != null)
+                {
+                    for (int i = 0; i < files.Length; i++)
+                    {
+                        string f = files[i];
+                        string fname = Path.GetFileName(f);
+                        if (!string.IsNullOrEmpty(excludePrefix) && fname.StartsWith(excludePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                        try
+                        {
+                            long flen = (new FileInfo(f)).Length;
+                            File.Delete(f);
+                            filesRemoved++;
+                            bytesFreed += flen;
+                        }
+                        catch
+                        {
+                            skipped++;
+                        }
+                    }
+                }
+
+                string[] subdirs = null;
+                try { subdirs = Directory.GetDirectories(dir); } catch { subdirs = null; }
+                if (subdirs != null)
+                {
+                    for (int i = 0; i < subdirs.Length; i++)
+                    {
+                        string sub = subdirs[i];
+                        string sname = Path.GetFileName(sub);
+                        if (!string.IsNullOrEmpty(excludePrefix) && sname.StartsWith(excludePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                        try
+                        {
+                            if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0) continue;
+                            stack.Push(sub);
+                            dirsToPrune.Add(sub);
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            for (int i = dirsToPrune.Count - 1; i >= 0; i--)
+            {
+                try { Directory.Delete(dirsToPrune[i], false); } catch { }
+            }
+        }
+
+        public static CleanupSummary RunSafeCleanup(string userTemp, string localAppData, string winTemp, string programData)
+        {
+            CleanupSummary sum = new CleanupSummary();
+            string[] catNames = new string[] {
+                "Temp do Usuario (%TEMP%)",
+                "Temp do Windows (C:\\Windows\\Temp)",
+                "Crash Dumps e Relatorios WER",
+                "Cache Descartavel Edge e Chrome",
+                "Cache Windows Update e IE"
+            };
+            string[][] catPaths = new string[][] {
+                new string[] { userTemp },
+                new string[] { winTemp },
+                new string[] {
+                    Path.Combine(localAppData, "CrashDumps"),
+                    Path.Combine(localAppData, @"Microsoft\Windows\WER\ReportArchive"),
+                    Path.Combine(programData, @"Microsoft\Windows\WER\ReportArchive")
+                },
+                new string[] {
+                    Path.Combine(localAppData, @"Microsoft\Edge\User Data\Default\Cache\Cache_Data"),
+                    Path.Combine(localAppData, @"Microsoft\Edge\User Data\Default\Code Cache"),
+                    Path.Combine(localAppData, @"Google\Chrome\User Data\Default\Cache\Cache_Data"),
+                    Path.Combine(localAppData, @"Google\Chrome\User Data\Default\Code Cache")
+                },
+                new string[] {
+                    @"C:\Windows\SoftwareDistribution\Download",
+                    Path.Combine(localAppData, @"Microsoft\Windows\INetCache\IE")
+                }
+            };
+
+            long totalBytes = 0;
+            for (int c = 0; c < catNames.Length; c++)
+            {
+                CleanupCategoryResult cr = new CleanupCategoryResult();
+                cr.Name = catNames[c];
+                string exPrefix = (c == 0) ? "KitTesteMaquinas_Bench_" : "";
+                for (int p = 0; p < catPaths[c].Length; p++)
+                {
+                    long fr, bf, sk;
+                    CleanDirectorySafe(catPaths[c][p], exPrefix, out fr, out bf, out sk);
+                    cr.FilesRemoved += fr;
+                    cr.BytesFreed += bf;
+                    cr.SkippedLocked += sk;
+                }
+                sum.TotalFilesRemoved += cr.FilesRemoved;
+                totalBytes += cr.BytesFreed;
+                sum.TotalSkipped += cr.SkippedLocked;
+                sum.Categories.Add(cr);
+            }
+            sum.TotalMBFreed = Math.Round(totalBytes / (1024.0 * 1024.0), 2);
+            return sum;
+        }
+
+        public static long[] GetMemoryBytes()
+        {
+            MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
+            if (GlobalMemoryStatusEx(mem))
+            {
+                return new long[] { (long)mem.ullTotalPhys, (long)mem.ullAvailPhys, (long)mem.dwMemoryLoad };
+            }
+            return new long[] { 0, 0, 0 };
+        }
+
+        public static long[] GetCpuSystemTimes()
+        {
+            long idle, kernel, user;
+            if (GetSystemTimes(out idle, out kernel, out user))
+            {
+                return new long[] { idle, kernel, user };
+            }
+            return new long[] { 0, 0, 0 };
+        }
+
+        private static double MatrixWork(int n, int seed)
+        {
+            double[] a = new double[n * n];
+            double[] b = new double[n * n];
+            double[] c = new double[n * n];
+            for (int i = 0; i < n * n; i++)
+            {
+                a[i] = ((i + seed) % 97) * 0.013 + 0.1;
+                b[i] = ((i * 3 + seed) % 89) * 0.017 + 0.2;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int row = i * n;
+                for (int k = 0; k < n; k++)
+                {
+                    double aik = a[row + k];
+                    int bk = k * n;
+                    for (int j = 0; j < n; j++)
+                    {
+                        c[row + j] += aik * b[bk + j];
+                    }
+                }
+            }
+            double sum = 0;
+            for (int i = 0; i < n * n; i += 7) sum += c[i];
+            return sum;
+        }
+
+        private static long DoCpuWorkUnit(int seed, int sieveLimit, int mathLoops, int hashBlocks, int matrixN)
+        {
+            bool[] composite = new bool[sieveLimit + 1];
+            int primes = 0;
+            int limitSqrt = (int)Math.Sqrt(sieveLimit);
+            for (int p = 2; p <= limitSqrt; p++)
+            {
+                if (!composite[p])
+                {
+                    for (int m = p * p; m <= sieveLimit; m += p) composite[m] = true;
+                }
+            }
+            for (int i = 2; i <= sieveLimit; i++)
+            {
+                if (!composite[i]) primes++;
+            }
+
+            double acc = 0.12345 + seed * 0.001;
+            for (int i = 1; i <= mathLoops; i++)
+            {
+                acc += Math.Sin(i * 0.0013 + acc * 0.0001) * Math.Cos(i * 0.0007);
+                if (acc > 1000.0 || acc < -1000.0) acc *= 0.1;
+            }
+
+            double mat = matrixN > 0 ? MatrixWork(matrixN, seed) : 0.0;
+
+            byte[] block = new byte[4096];
+            for (int i = 0; i < block.Length; i++) block[i] = (byte)((i * 31 + seed) & 0xFF);
+            long hashAcc = 0;
+            using (SHA256 sha = SHA256.Create())
+            {
+                for (int b = 0; b < hashBlocks; b++)
+                {
+                    block[0] = (byte)(b & 0xFF);
+                    byte[] h = sha.ComputeHash(block);
+                    hashAcc += h[0] + (h[1] << 8);
+                }
+            }
+
+            return primes + (long)(acc * 100.0) + (long)(mat * 0.01) + hashAcc;
+        }
+
+        public static CpuSingleResult RunCpuSingle(int iterations)
+        {
+            DoCpuWorkUnit(0, 20000, 10000, 20, 32);
+
+            long sum = 0;
+            Stopwatch sw = Stopwatch.StartNew();
+            for (int i = 0; i < iterations; i++)
+            {
+                sum += DoCpuWorkUnit(i + 1, 200000, 900000, 280, 96);
+            }
+            sw.Stop();
+
+            CpuSingleResult res = new CpuSingleResult();
+            res.ElapsedSeconds = Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            res.Score = Math.Round((iterations * 165.0) / res.ElapsedSeconds, 0);
+            res.Checksum = sum;
+            return res;
+        }
+
+        public static CpuMultiResult RunCpuMulti(int unitsPerPass)
+        {
+            long[] partials = new long[unitsPerPass];
+            Parallel.For(0, Math.Min(unitsPerPass, Environment.ProcessorCount), i =>
+            {
+                DoCpuWorkUnit(i, 10000, 5000, 10, 32);
+            });
+
+            Stopwatch sw1 = Stopwatch.StartNew();
+            Parallel.For(0, unitsPerPass, i =>
+            {
+                partials[i] = DoCpuWorkUnit(i + 100, 180000, 800000, 240, 112);
+            });
+            sw1.Stop();
+
+            Stopwatch sw2 = Stopwatch.StartNew();
+            Parallel.For(0, unitsPerPass, i =>
+            {
+                partials[i] += DoCpuWorkUnit(i + 200, 180000, 800000, 240, 112);
+            });
+            sw2.Stop();
+
+            double p1 = Math.Max(0.001, sw1.Elapsed.TotalSeconds);
+            double p2 = Math.Max(0.001, sw2.Elapsed.TotalSeconds);
+            double tot = p1 + p2;
+
+            CpuMultiResult res = new CpuMultiResult();
+            res.Pass1Seconds = Math.Round(p1, 2);
+            res.Pass2Seconds = Math.Round(p2, 2);
+            res.TotalSeconds = Math.Round(tot, 2);
+            res.ThrottlingPct = Math.Round(((p2 - p1) / p1) * 100.0, 1);
+            res.Score = Math.Round((unitsPerPass * 2.0 * 95.0) / tot, 0);
+            return res;
+        }
+
+        // Raytracer 3D multi-thread em CPU (esferas reflexivas + sombras + plano xadrez)
+        public static RaytraceResult RunRaytraceBench(int width, int height, int passes)
+        {
+            double[] sx = new double[] { 0.0, -2.1, 2.1, -1.0, 1.3, 0.0 };
+            double[] sy = new double[] { 0.6, 0.2, 0.4, -0.25, -0.1, 2.2 };
+            double[] sz = new double[] { -6.0, -7.2, -6.8, -4.8, -5.2, -8.5 };
+            double[] sr = new double[] { 1.1, 0.85, 0.95, 0.45, 0.55, 1.35 };
+            double[] cr = new double[] { 0.9, 0.2, 0.2, 0.9, 0.3, 0.9 };
+            double[] cg = new double[] { 0.3, 0.7, 0.5, 0.8, 0.3, 0.9 };
+            double[] cb = new double[] { 0.2, 0.9, 0.3, 0.2, 0.95, 0.95 };
+
+            double[] rowSums = new double[height];
+            long totalRays = 0;
+
+            Stopwatch sw = Stopwatch.StartNew();
+            for (int pass = 0; pass < passes; pass++)
+            {
+                double camShift = pass * 0.03;
+                Parallel.For(0, height, y =>
+                {
+                    double lineAcc = 0;
+                    double aspect = (double)width / (double)height;
+                    for (int x = 0; x < width; x++)
+                    {
+                        for (int syy = 0; syy < 2; syy++)
+                        {
+                            for (int sxx = 0; sxx < 2; sxx++)
+                            {
+                                double u = ((x + (sxx + 0.5) * 0.5) / width * 2.0 - 1.0) * aspect;
+                                double v = 1.0 - (y + (syy + 0.5) * 0.5) / height * 2.0;
+
+                                double ox = camShift, oy = 0.8, oz = 0.0;
+                                double dx = u, dy = v - 0.12, dz = -1.6;
+                                double dLen = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                                dx /= dLen; dy /= dLen; dz /= dLen;
+
+                                double weight = 1.0;
+                                double rCol = 0, gCol = 0, bCol = 0;
+
+                                for (int depth = 0; depth < 3; depth++)
+                                {
+                                    double bestT = 1e9;
+                                    int hitIdx = -1;
+
+                                    for (int s = 0; s < 6; s++)
+                                    {
+                                        double ocx = ox - sx[s];
+                                        double ocy = oy - sy[s];
+                                        double ocz = oz - sz[s];
+                                        double bDot = ocx * dx + ocy * dy + ocz * dz;
+                                        double cVal = ocx * ocx + ocy * ocy + ocz * ocz - sr[s] * sr[s];
+                                        double disc = bDot * bDot - cVal;
+                                        if (disc > 0)
+                                        {
+                                            double t = -bDot - Math.Sqrt(disc);
+                                            if (t > 0.001 && t < bestT)
+                                            {
+                                                bestT = t;
+                                                hitIdx = s;
+                                            }
+                                        }
+                                    }
+
+                                    if (dy < -0.0001)
+                                    {
+                                        double tPlane = (-0.8 - oy) / dy;
+                                        if (tPlane > 0.001 && tPlane < bestT)
+                                        {
+                                            bestT = tPlane;
+                                            hitIdx = 99;
+                                        }
+                                    }
+
+                                    if (hitIdx < 0)
+                                    {
+                                        double sky = 0.5 * (dy + 1.0);
+                                        rCol += weight * (0.15 + 0.4 * (1.0 - sky));
+                                        gCol += weight * (0.25 + 0.5 * (1.0 - sky));
+                                        bCol += weight * (0.45 + 0.5 * sky);
+                                        break;
+                                    }
+
+                                    double hx = ox + dx * bestT;
+                                    double hy = oy + dy * bestT;
+                                    double hz = oz + dz * bestT;
+                                    double nx, ny, nz;
+                                    double matR, matG, matB;
+
+                                    if (hitIdx == 99)
+                                    {
+                                        nx = 0; ny = 1; nz = 0;
+                                        int chk = ((int)Math.Floor(hx * 1.5) + (int)Math.Floor(hz * 1.5)) & 1;
+                                        matR = chk == 0 ? 0.85 : 0.18;
+                                        matG = chk == 0 ? 0.85 : 0.22;
+                                        matB = chk == 0 ? 0.85 : 0.28;
+                                    }
+                                    else
+                                    {
+                                        nx = (hx - sx[hitIdx]) / sr[hitIdx];
+                                        ny = (hy - sy[hitIdx]) / sr[hitIdx];
+                                        nz = (hz - sz[hitIdx]) / sr[hitIdx];
+                                        matR = cr[hitIdx]; matG = cg[hitIdx]; matB = cb[hitIdx];
+                                    }
+
+                                    double lx = 0.55, ly = 0.72, lz = 0.42;
+                                    bool inShadow = false;
+                                    for (int s = 0; s < 6; s++)
+                                    {
+                                        double ocx = hx + nx * 0.002 - sx[s];
+                                        double ocy = hy + ny * 0.002 - sy[s];
+                                        double ocz = hz + nz * 0.002 - sz[s];
+                                        double bDot = ocx * lx + ocy * ly + ocz * lz;
+                                        double cVal = ocx * ocx + ocy * ocy + ocz * ocz - sr[s] * sr[s];
+                                        double disc = bDot * bDot - cVal;
+                                        if (disc > 0 && (-bDot - Math.Sqrt(disc)) > 0.001)
+                                        {
+                                            inShadow = true;
+                                            break;
+                                        }
+                                    }
+
+                                    double diff = inShadow ? 0.15 : Math.Max(0.15, nx * lx + ny * ly + nz * lz);
+                                    rCol += weight * 0.65 * matR * diff;
+                                    gCol += weight * 0.65 * matG * diff;
+                                    bCol += weight * 0.65 * matB * diff;
+
+                                    double rDot = dx * nx + dy * ny + dz * nz;
+                                    ox = hx + nx * 0.002;
+                                    oy = hy + ny * 0.002;
+                                    oz = hz + nz * 0.002;
+                                    dx = dx - 2.0 * rDot * nx;
+                                    dy = dy - 2.0 * rDot * ny;
+                                    dz = dz - 2.0 * rDot * nz;
+                                    weight *= 0.35;
+                                }
+
+                                lineAcc += rCol + gCol + bCol;
+                            }
+                        }
+                    }
+                    rowSums[y] += lineAcc;
+                });
+            }
+            sw.Stop();
+
+            totalRays = (long)width * (long)height * 4L * 2L * (long)passes;
+            double sec = Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            RaytraceResult res = new RaytraceResult();
+            res.Width = width;
+            res.Height = height;
+            res.ElapsedSeconds = Math.Round(sec, 2);
+            res.MegaRaysPerSec = Math.Round((totalRays / 1e6) / sec, 2);
+            res.Score = Math.Round(res.MegaRaysPerSec * 120.0, 0);
+            if (rowSums[0] == -999999.0) Console.Write("");
+            return res;
+        }
+
+        // Processamento de imagem 4K: Gaussian Blur 5x5 + Filtro Sobel multi-thread
+        public static ImageFilterResult RunImageFilterBench(int width, int height, int passes)
+        {
+            int len = width * height * 3;
+            byte[] src = new byte[len];
+            byte[] mid = new byte[len];
+            byte[] dst = new byte[len];
+
+            Parallel.For(0, height, y =>
+            {
+                int rowBase = y * width * 3;
+                for (int x = 0; x < width; x++)
+                {
+                    int p = rowBase + x * 3;
+                    src[p] = (byte)((x * 3 + y * 5) & 0xFF);
+                    src[p + 1] = (byte)((x * 7 ^ y * 11) & 0xFF);
+                    src[p + 2] = (byte)((x + y * 2) & 0xFF);
+                }
+            });
+
+            int stride = width * 3;
+            int[] k = new int[] { 1, 4, 6, 4, 1 };
+
+            Stopwatch sw = Stopwatch.StartNew();
+            for (int pass = 0; pass < passes; pass++)
+            {
+                Parallel.For(2, height - 2, y =>
+                {
+                    int r = y * stride;
+                    for (int x = 2; x < width - 2; x++)
+                    {
+                        int c = r + x * 3;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            int sum = 0;
+                            sum += src[c - 6 + ch] * k[0];
+                            sum += src[c - 3 + ch] * k[1];
+                            sum += src[c + ch] * k[2];
+                            sum += src[c + 3 + ch] * k[3];
+                            sum += src[c + 6 + ch] * k[4];
+                            mid[c + ch] = (byte)(sum >> 4);
+                        }
+                    }
+                });
+                Parallel.For(2, height - 2, y =>
+                {
+                    int r = y * stride;
+                    for (int x = 2; x < width - 2; x++)
+                    {
+                        int c = r + x * 3;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            int sum = 0;
+                            sum += mid[c - 2 * stride + ch] * k[0];
+                            sum += mid[c - stride + ch] * k[1];
+                            sum += mid[c + ch] * k[2];
+                            sum += mid[c + stride + ch] * k[3];
+                            sum += mid[c + 2 * stride + ch] * k[4];
+                            dst[c + ch] = (byte)(sum >> 4);
+                        }
+                    }
+                });
+                Parallel.For(2, height - 2, y =>
+                {
+                    int r = y * stride;
+                    for (int x = 2; x < width - 2; x++)
+                    {
+                        int c = r + x * 3;
+                        int gx = -dst[c - stride - 3] + dst[c - stride + 3] - 2 * dst[c - 3] + 2 * dst[c + 3] - dst[c + stride - 3] + dst[c + stride + 3];
+                        int gy = -dst[c - stride - 3] - 2 * dst[c - stride] - dst[c - stride + 3] + dst[c + stride - 3] + 2 * dst[c + stride] + dst[c + stride + 3];
+                        int mag = Math.Abs(gx) + Math.Abs(gy);
+                        if (mag > 255) mag = 255;
+                        src[c] = (byte)mag;
+                    }
+                });
+            }
+            sw.Stop();
+
+            double sec = Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            double mp = ((double)width * (double)height) / 1e6;
+            ImageFilterResult res = new ImageFilterResult();
+            res.Width = width;
+            res.Height = height;
+            res.ElapsedSeconds = Math.Round(sec, 2);
+            res.MegaPixelsPerSec = Math.Round((mp * 3.0 * passes) / sec, 2);
+            res.Score = Math.Round(res.MegaPixelsPerSec * 18.0, 0);
+
+            src = null; mid = null; dst = null;
+            return res;
+        }
+
+        // Criptografia AES-256 + SHA-256 + Compressao GZip multi-thread
+        public static CryptoCompressResult RunCryptoCompressBench(int totalMb)
+        {
+            int threads = Math.Max(1, Environment.ProcessorCount);
+            int chunkMb = Math.Max(4, totalMb / threads);
+            int chunkBytes = chunkMb * 1024 * 1024;
+            int effectiveTotalMb = chunkMb * threads;
+
+            byte[] template = Encoding.UTF8.GetBytes("AES_SHA_GZIP_TEST_PAYLOAD_EMPRESA_2026_BLOCO_0001_VALOR_9876.54\n");
+            byte[] baseChunk = new byte[chunkBytes];
+            for (int off = 0; off < chunkBytes; off += template.Length)
+            {
+                int cp = Math.Min(template.Length, chunkBytes - off);
+                Buffer.BlockCopy(template, 0, baseChunk, off, cp);
+            }
+
+            byte[] key = new byte[32];
+            byte[] iv = new byte[16];
+            for (int i = 0; i < 32; i++) key[i] = (byte)(i * 7 + 3);
+            for (int i = 0; i < 16; i++) iv[i] = (byte)(i * 11 + 5);
+
+            Stopwatch swAes = Stopwatch.StartNew();
+            Parallel.For(0, threads, t =>
+            {
+                using (Aes aes = Aes.Create())
+                {
+                    aes.KeySize = 256;
+                    aes.Key = key;
+                    aes.IV = iv;
+                    using (ICryptoTransform enc = aes.CreateEncryptor())
+                    {
+                        byte[] outBuf = new byte[chunkBytes + 32];
+                        int pos = 0;
+                        int step = 1048576;
+                        while (pos < chunkBytes)
+                        {
+                            int len = Math.Min(step, chunkBytes - pos);
+                            enc.TransformBlock(baseChunk, pos, len, outBuf, pos);
+                            pos += len;
+                        }
+                    }
+                }
+            });
+            swAes.Stop();
+
+            Stopwatch swSha = Stopwatch.StartNew();
+            Parallel.For(0, threads, t =>
+            {
+                using (SHA256 sha = SHA256.Create())
+                {
+                    sha.ComputeHash(baseChunk);
+                }
+            });
+            swSha.Stop();
+
+            Stopwatch swGz = Stopwatch.StartNew();
+            Parallel.For(0, threads, t =>
+            {
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    using (GZipStream gz = new GZipStream(ms, CompressionLevel.Fastest, true))
+                    {
+                        gz.Write(baseChunk, 0, baseChunk.Length);
+                    }
+                }
+            });
+            swGz.Stop();
+
+            CryptoCompressResult res = new CryptoCompressResult();
+            res.DataMB = effectiveTotalMb;
+            res.AesMBs = Math.Round(effectiveTotalMb / Math.Max(0.001, swAes.Elapsed.TotalSeconds), 1);
+            res.Sha256MBs = Math.Round(effectiveTotalMb / Math.Max(0.001, swSha.Elapsed.TotalSeconds), 1);
+            res.GzipMBs = Math.Round(effectiveTotalMb / Math.Max(0.001, swGz.Elapsed.TotalSeconds), 1);
+            baseChunk = null;
+            return res;
+        }
+
+        // Ordenacao pesada + Regex + Hash/Dicionario (simula carga ERP/ETL)
+        public static ErpSortResult RunErpSortRegexBench(int itemCount)
+        {
+            int threads = Math.Max(1, Environment.ProcessorCount);
+            int perThread = Math.Max(50000, itemCount / threads);
+            long[] sums = new long[threads];
+
+            string[] samples = new string[] {
+                "2026-12-10|PED-904122|FILIAL-SP|SKU-04512|STATUS:FATURADO|VAL:1845.90",
+                "2026-12-10|PED-318209|FILIAL-RJ|SKU-01920|STATUS:CANCELADO|VAL:420.50",
+                "2026-12-10|PED-772104|FILIAL-MG|SKU-09110|STATUS:ENTREGUE|VAL:9310.00",
+                "2026-12-10|PED-118923|FILIAL-PR|SKU-00231|STATUS:FATURADO|VAL:512.75"
+            };
+            Regex rx = new Regex(@"FILIAL-([A-Z]{2})\|SKU-(\d+)\|STATUS:([A-Z]+)\|VAL:(\d+\.\d+)", RegexOptions.Compiled);
+
+            Stopwatch sw = Stopwatch.StartNew();
+            Parallel.For(0, threads, t =>
+            {
+                int[] keys = new int[perThread];
+                uint x = (uint)(123456789 + t * 997);
+                for (int i = 0; i < perThread; i++)
+                {
+                    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                    keys[i] = (int)(x & 0x7FFFFFFF);
+                }
+                Array.Sort(keys);
+
+                Dictionary<string, double> agg = new Dictionary<string, double>();
+                int regexLoops = Math.Min(25000, perThread / 4);
+                for (int i = 0; i < regexLoops; i++)
+                {
+                    Match m = rx.Match(samples[i & 3]);
+                    if (m.Success)
+                    {
+                        string uf = m.Groups[1].Value;
+                        double v = double.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+                        double cur;
+                        if (agg.TryGetValue(uf, out cur)) agg[uf] = cur + v;
+                        else agg[uf] = v;
+                    }
+                }
+                sums[t] = keys[perThread / 2] + (long)agg.Count;
+            });
+            sw.Stop();
+
+            long chk = 0;
+            for (int t = 0; t < threads; t++) chk += sums[t];
+
+            double sec = Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            ErpSortResult res = new ErpSortResult();
+            res.ItemCount = perThread * threads;
+            res.ElapsedSeconds = Math.Round(sec, 2);
+            res.Score = Math.Round((res.ItemCount / 1000.0) / sec, 0);
+            res.Checksum = chk;
+            return res;
+        }
+
+        // RAM Banda + Latencia Aleatoria (Pointer-Chasing em 64 MB com Sattolo)
+        public static RamResult RunRamBench(int totalBufferMb, int pointerSteps)
+        {
+            if (totalBufferMb < 128) totalBufferMb = 128;
+            int halfMb = totalBufferMb / 2;
+            int len = (halfMb * 1024 * 1024) / 8;
+
+            long[] arrA = new long[len];
+            long[] arrB = new long[len];
+
+            int threads = Math.Max(1, Environment.ProcessorCount);
+            int chunk = (len + threads - 1) / threads;
+            double halfBytesGB = (len * 8.0) / (1024.0 * 1024.0 * 1024.0);
+
+            Parallel.For(0, threads, t =>
+            {
+                int start = t * chunk;
+                int end = Math.Min(len, start + chunk);
+                for (int i = start; i < end; i++) arrA[i] = i;
+            });
+
+            int passes = 4;
+            Stopwatch swW = Stopwatch.StartNew();
+            for (int p = 0; p < passes; p++)
+            {
+                long valBase = p * 17 + 3;
+                Parallel.For(0, threads, t =>
+                {
+                    int start = t * chunk;
+                    int end = Math.Min(len, start + chunk);
+                    for (int i = start; i < end; i++) arrA[i] = valBase + i;
+                });
+            }
+            swW.Stop();
+
+            long[] threadSums = new long[threads];
+            Stopwatch swR = Stopwatch.StartNew();
+            for (int p = 0; p < passes; p++)
+            {
+                Parallel.For(0, threads, t =>
+                {
+                    int start = t * chunk;
+                    int end = Math.Min(len, start + chunk);
+                    long acc = 0;
+                    for (int i = start; i < end; i++) acc += arrA[i];
+                    threadSums[t] += acc;
+                });
+            }
+            swR.Stop();
+
+            Stopwatch swC = Stopwatch.StartNew();
+            for (int p = 0; p < passes; p++)
+            {
+                Parallel.For(0, threads, t =>
+                {
+                    int start = t * chunk;
+                    int end = Math.Min(len, start + chunk);
+                    for (int i = start; i < end; i++) arrB[i] = arrA[i];
+                });
+            }
+            swC.Stop();
+
+            if (threadSums[0] == -999999999L && arrB[0] == -999999999L) Console.Write("");
+            arrA = null;
+            arrB = null;
+            GC.Collect();
+
+            int latArrayLen = 16 * 1024 * 1024;
+            int stride = 16;
+            int nodeCount = latArrayLen / stride;
+            int[] ring = new int[latArrayLen];
+            int[] perm = new int[nodeCount];
+            for (int i = 0; i < nodeCount; i++) perm[i] = i;
+            Random rng = new Random(1337);
+            for (int i = nodeCount - 1; i > 0; i--)
+            {
+                int j = rng.Next(i);
+                int tmp = perm[i];
+                perm[i] = perm[j];
+                perm[j] = tmp;
+            }
+            for (int i = 0; i < nodeCount - 1; i++)
+            {
+                ring[perm[i] * stride] = perm[i + 1] * stride;
+            }
+            ring[perm[nodeCount - 1] * stride] = perm[0] * stride;
+            perm = null;
+
+            int idx = 0;
+            for (int w = 0; w < 50000; w++) idx = ring[idx];
+            Stopwatch swLat = Stopwatch.StartNew();
+            for (int s = 0; s < pointerSteps; s++)
+            {
+                idx = ring[idx];
+            }
+            swLat.Stop();
+            if (idx == -1) Console.Write("");
+            ring = null;
+            GC.Collect();
+
+            RamResult res = new RamResult();
+            res.BufferMB = totalBufferMb;
+            res.WriteGBs = Math.Round((halfBytesGB * passes) / Math.Max(0.001, swW.Elapsed.TotalSeconds), 2);
+            res.ReadGBs = Math.Round((halfBytesGB * passes) / Math.Max(0.001, swR.Elapsed.TotalSeconds), 2);
+            res.CopyGBs = Math.Round((halfBytesGB * 2.0 * passes) / Math.Max(0.001, swC.Elapsed.TotalSeconds), 2);
+            res.LatencyNs = Math.Round((swLat.Elapsed.TotalSeconds * 1e9) / Math.Max(1, pointerSteps), 1);
+            return res;
+        }
+
+        public static DiskResult RunDiskBench(string workDir, int seqSizeMb, int randomSeconds, int smallFilesCount)
+        {
+            Directory.CreateDirectory(workDir);
+            string seqFile = Path.Combine(workDir, "disk_bench_seq.bin");
+            DiskResult res = new DiskResult();
+            res.SeqSizeMB = seqSizeMb;
+            res.SmallFilesCount = smallFilesCount;
+
+            int block4M = 4 * 1024 * 1024;
+            int block4K = 4096;
+            int blocksCount = Math.Max(16, seqSizeMb / 4);
+            long totalFileBytes = (long)blocksCount * (long)block4M;
+            long total4KPages = totalFileBytes / block4K;
+
+            byte[] pattern = new byte[block4M];
+            Random rng = new Random(42);
+            rng.NextBytes(pattern);
+
+            IntPtr alignedBuf = VirtualAlloc(IntPtr.Zero, (UIntPtr)block4M, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            bool unbufferedOk = false;
+
+            try
+            {
+                if (alignedBuf != IntPtr.Zero)
+                {
+                    Marshal.Copy(pattern, 0, alignedBuf, block4M);
+
+                    using (SafeFileHandle hWrite = CreateFileW(
+                        seqFile, GENERIC_WRITE, 0, IntPtr.Zero, CREATE_ALWAYS,
+                        FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, IntPtr.Zero))
+                    {
+                        if (!hWrite.IsInvalid)
+                        {
+                            unbufferedOk = true;
+                            Stopwatch swW = Stopwatch.StartNew();
+                            for (int i = 0; i < blocksCount; i++)
+                            {
+                                uint written;
+                                if (!WriteFile(hWrite, alignedBuf, (uint)block4M, out written, IntPtr.Zero))
+                                {
+                                    unbufferedOk = false;
+                                    break;
+                                }
+                            }
+                            swW.Stop();
+                            if (unbufferedOk)
+                            {
+                                res.SeqWriteMBs = Math.Round((double)seqSizeMb / Math.Max(0.001, swW.Elapsed.TotalSeconds), 1);
+                            }
+                        }
+                    }
+
+                    if (unbufferedOk)
+                    {
+                        using (SafeFileHandle hRead = CreateFileW(
+                            seqFile, GENERIC_READ, 0, IntPtr.Zero, OPEN_EXISTING,
+                            FILE_FLAG_NO_BUFFERING, IntPtr.Zero))
+                        {
+                            if (!hRead.IsInvalid)
+                            {
+                                Stopwatch swR = Stopwatch.StartNew();
+                                for (int i = 0; i < blocksCount; i++)
+                                {
+                                    uint readBytes;
+                                    if (!ReadFile(hRead, alignedBuf, (uint)block4M, out readBytes, IntPtr.Zero) || readBytes == 0)
+                                    {
+                                        unbufferedOk = false;
+                                        break;
+                                    }
+                                }
+                                swR.Stop();
+                                if (unbufferedOk)
+                                {
+                                    res.SeqReadMBs = Math.Round((double)seqSizeMb / Math.Max(0.001, swR.Elapsed.TotalSeconds), 1);
+                                }
+                            }
+                            else unbufferedOk = false;
+                        }
+                    }
+
+                    if (unbufferedOk)
+                    {
+                        using (SafeFileHandle hRR = CreateFileW(
+                            seqFile, GENERIC_READ, 0, IntPtr.Zero, OPEN_EXISTING,
+                            FILE_FLAG_NO_BUFFERING | FILE_FLAG_RANDOM_ACCESS, IntPtr.Zero))
+                        {
+                            if (!hRR.IsInvalid)
+                            {
+                                long ops = 0;
+                                double maxMs = randomSeconds * 1000.0;
+                                Stopwatch swRR = Stopwatch.StartNew();
+                                while (true)
+                                {
+                                    for (int b = 0; b < 32; b++)
+                                    {
+                                        long offset = ((long)(rng.NextDouble() * (total4KPages - 1))) * block4K;
+                                        long newPos;
+                                        SetFilePointerEx(hRR, offset, out newPos, 0);
+                                        uint rb;
+                                        if (ReadFile(hRR, alignedBuf, (uint)block4K, out rb, IntPtr.Zero)) ops++;
+                                    }
+                                    if (swRR.Elapsed.TotalMilliseconds >= maxMs) break;
+                                }
+                                swRR.Stop();
+                                double sec = Math.Max(0.001, swRR.Elapsed.TotalSeconds);
+                                res.RandReadIOPS = Math.Round(ops / sec, 0);
+                                res.RandReadMBs = Math.Round((ops * 4.0 / 1024.0) / sec, 2);
+                            }
+                        }
+
+                        using (SafeFileHandle hRW = CreateFileW(
+                            seqFile, GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING,
+                            FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_RANDOM_ACCESS, IntPtr.Zero))
+                        {
+                            if (!hRW.IsInvalid)
+                            {
+                                long ops = 0;
+                                double maxMs = randomSeconds * 1000.0;
+                                Stopwatch swRW = Stopwatch.StartNew();
+                                while (true)
+                                {
+                                    for (int b = 0; b < 16; b++)
+                                    {
+                                        long offset = ((long)(rng.NextDouble() * (total4KPages - 1))) * block4K;
+                                        long newPos;
+                                        SetFilePointerEx(hRW, offset, out newPos, 0);
+                                        uint wb;
+                                        if (WriteFile(hRW, alignedBuf, (uint)block4K, out wb, IntPtr.Zero)) ops++;
+                                    }
+                                    if (swRW.Elapsed.TotalMilliseconds >= maxMs) break;
+                                }
+                                swRW.Stop();
+                                double sec = Math.Max(0.001, swRW.Elapsed.TotalSeconds);
+                                res.RandWriteIOPS = Math.Round(ops / sec, 0);
+                                res.RandWriteMBs = Math.Round((ops * 4.0 / 1024.0) / sec, 2);
+                            }
+                        }
+
+                        res.RandReadQd8IOPS = RunQd8Worker(seqFile, total4KPages, randomSeconds, false, pattern);
+                        res.RandWriteQd8IOPS = RunQd8Worker(seqFile, total4KPages, randomSeconds, true, pattern);
+
+                        using (SafeFileHandle hMix = CreateFileW(
+                            seqFile, GENERIC_READ | GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING,
+                            FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_RANDOM_ACCESS, IntPtr.Zero))
+                        {
+                            if (!hMix.IsInvalid)
+                            {
+                                long ops = 0;
+                                double maxMs = randomSeconds * 1000.0;
+                                Stopwatch swM = Stopwatch.StartNew();
+                                while (true)
+                                {
+                                    for (int b = 0; b < 20; b++)
+                                    {
+                                        long offset = ((long)(rng.NextDouble() * (total4KPages - 1))) * block4K;
+                                        long newPos;
+                                        SetFilePointerEx(hMix, offset, out newPos, 0);
+                                        uint ioBytes;
+                                        if ((b % 10) < 7)
+                                        {
+                                            if (ReadFile(hMix, alignedBuf, (uint)block4K, out ioBytes, IntPtr.Zero)) ops++;
+                                        }
+                                        else
+                                        {
+                                            if (WriteFile(hMix, alignedBuf, (uint)block4K, out ioBytes, IntPtr.Zero)) ops++;
+                                        }
+                                    }
+                                    if (swM.Elapsed.TotalMilliseconds >= maxMs) break;
+                                }
+                                swM.Stop();
+                                res.MixedDbIOPS = Math.Round(ops / Math.Max(0.001, swM.Elapsed.TotalSeconds), 0);
+                            }
+                        }
+                    }
+                }
+
+                if (!unbufferedOk)
+                {
+                    Stopwatch swFW = Stopwatch.StartNew();
+                    using (FileStream fs = new FileStream(seqFile, FileMode.Create, FileAccess.Write, FileShare.None, block4M, FileOptions.WriteThrough))
+                    {
+                        for (int i = 0; i < blocksCount; i++) fs.Write(pattern, 0, block4M);
+                    }
+                    swFW.Stop();
+                    res.SeqWriteMBs = Math.Round((double)seqSizeMb / Math.Max(0.001, swFW.Elapsed.TotalSeconds), 1);
+
+                    byte[] readBuf = new byte[block4M];
+                    Stopwatch swFR = Stopwatch.StartNew();
+                    using (FileStream fs = new FileStream(seqFile, FileMode.Open, FileAccess.Read, FileShare.None, block4M, FileOptions.SequentialScan))
+                    {
+                        while (fs.Read(readBuf, 0, block4M) > 0) { }
+                    }
+                    swFR.Stop();
+                    res.SeqReadMBs = Math.Round((double)seqSizeMb / Math.Max(0.001, swFR.Elapsed.TotalSeconds), 1);
+
+                    byte[] k4 = new byte[block4K];
+                    rng.NextBytes(k4);
+                    using (FileStream fs = new FileStream(seqFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None, block4K, FileOptions.RandomAccess | FileOptions.WriteThrough))
+                    {
+                        long opsR = 0;
+                        Stopwatch swR = Stopwatch.StartNew();
+                        while (swR.Elapsed.TotalSeconds < randomSeconds)
+                        {
+                            long pos = ((long)(rng.NextDouble() * (total4KPages - 1))) * block4K;
+                            fs.Seek(pos, SeekOrigin.Begin);
+                            fs.Read(k4, 0, block4K);
+                            opsR++;
+                        }
+                        swR.Stop();
+                        res.RandReadIOPS = Math.Round(opsR / Math.Max(0.001, swR.Elapsed.TotalSeconds), 0);
+                        res.RandReadMBs = Math.Round((opsR * 4.0 / 1024.0) / Math.Max(0.001, swR.Elapsed.TotalSeconds), 2);
+                        res.RandReadQd8IOPS = res.RandReadIOPS;
+
+                        long opsW = 0;
+                        Stopwatch swW = Stopwatch.StartNew();
+                        while (swW.Elapsed.TotalSeconds < randomSeconds)
+                        {
+                            long pos = ((long)(rng.NextDouble() * (total4KPages - 1))) * block4K;
+                            fs.Seek(pos, SeekOrigin.Begin);
+                            fs.Write(k4, 0, block4K);
+                            opsW++;
+                        }
+                        swW.Stop();
+                        res.RandWriteIOPS = Math.Round(opsW / Math.Max(0.001, swW.Elapsed.TotalSeconds), 0);
+                        res.RandWriteMBs = Math.Round((opsW * 4.0 / 1024.0) / Math.Max(0.001, swW.Elapsed.TotalSeconds), 2);
+                        res.RandWriteQd8IOPS = res.RandWriteIOPS;
+                        res.MixedDbIOPS = Math.Round((res.RandReadIOPS * 0.7 + res.RandWriteIOPS * 0.3), 0);
+                    }
+                }
+
+                res.UsedUnbuffered = unbufferedOk;
+            }
+            finally
+            {
+                if (alignedBuf != IntPtr.Zero) VirtualFree(alignedBuf, UIntPtr.Zero, MEM_RELEASE);
+                try { if (File.Exists(seqFile)) File.Delete(seqFile); } catch { }
+            }
+
+            string smallRoot = Path.Combine(workDir, "small_burst");
+            Directory.CreateDirectory(smallRoot);
+            for (int d = 0; d < 10; d++) Directory.CreateDirectory(Path.Combine(smallRoot, "dir_" + d));
+            byte[] smallPayload = new byte[12288];
+            rng.NextBytes(smallPayload);
+            byte[] readSmall = new byte[24576];
+
+            Stopwatch swSmall = Stopwatch.StartNew();
+            for (int i = 0; i < smallFilesCount; i++)
+            {
+                int sz = 4096 + (i % 5) * 2048;
+                string p = Path.Combine(smallRoot, "dir_" + (i % 10), "arq_" + i + ".txt");
+                using (FileStream fs = new FileStream(p, FileMode.Create, FileAccess.Write, FileShare.None, 8192))
+                {
+                    fs.Write(smallPayload, 0, sz);
+                }
+            }
+            for (int i = 0; i < smallFilesCount; i++)
+            {
+                string p = Path.Combine(smallRoot, "dir_" + (i % 10), "arq_" + i + ".txt");
+                using (FileStream fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 8192))
+                {
+                    fs.Read(readSmall, 0, readSmall.Length);
+                }
+            }
+            Directory.Delete(smallRoot, true);
+            swSmall.Stop();
+
+            res.SmallFilesSeconds = Math.Round(swSmall.Elapsed.TotalSeconds, 2);
+            res.SmallFilesPerSec = Math.Round(smallFilesCount / Math.Max(0.001, swSmall.Elapsed.TotalSeconds), 0);
+            return res;
+        }
+
+        private static double RunQd8Worker(string seqFile, long total4KPages, int randomSeconds, bool isWrite, byte[] pattern)
+        {
+            int threadCount = 8;
+            long[] threadOps = new long[threadCount];
+            Thread[] workers = new Thread[threadCount];
+            double maxMs = randomSeconds * 1000.0;
+
+            Stopwatch swAll = Stopwatch.StartNew();
+            for (int t = 0; t < threadCount; t++)
+            {
+                int tid = t;
+                workers[t] = new Thread(() =>
+                {
+                    IntPtr buf = VirtualAlloc(IntPtr.Zero, (UIntPtr)4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                    if (buf == IntPtr.Zero) return;
+                    try
+                    {
+                        Marshal.Copy(pattern, 0, buf, 4096);
+                        uint access = isWrite ? GENERIC_WRITE : GENERIC_READ;
+                        uint flags = isWrite
+                            ? (FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_RANDOM_ACCESS)
+                            : (FILE_FLAG_NO_BUFFERING | FILE_FLAG_RANDOM_ACCESS);
+
+                        using (SafeFileHandle h = CreateFileW(seqFile, access, FILE_SHARE_RW, IntPtr.Zero, OPEN_EXISTING, flags, IntPtr.Zero))
+                        {
+                            if (h.IsInvalid) return;
+                            Random rLocal = new Random(1000 + tid * 37);
+                            long ops = 0;
+                            while (swAll.Elapsed.TotalMilliseconds < maxMs)
+                            {
+                                for (int b = 0; b < 16; b++)
+                                {
+                                    long offset = ((long)(rLocal.NextDouble() * (total4KPages - 1))) * 4096L;
+                                    long newPos;
+                                    SetFilePointerEx(h, offset, out newPos, 0);
+                                    uint ioB;
+                                    bool ok = isWrite
+                                        ? WriteFile(h, buf, 4096u, out ioB, IntPtr.Zero)
+                                        : ReadFile(h, buf, 4096u, out ioB, IntPtr.Zero);
+                                    if (ok) ops++;
+                                }
+                            }
+                            threadOps[tid] = ops;
+                        }
+                    }
+                    finally
+                    {
+                        VirtualFree(buf, UIntPtr.Zero, MEM_RELEASE);
+                    }
+                });
+                workers[t].IsBackground = true;
+                workers[t].Start();
+            }
+            for (int t = 0; t < threadCount; t++) workers[t].Join();
+            swAll.Stop();
+
+            long total = 0;
+            for (int t = 0; t < threadCount; t++) total += threadOps[t];
+            return Math.Round(total / Math.Max(0.001, swAll.Elapsed.TotalSeconds), 0);
+        }
+
+        public static KitFileBenchResult RunKitFilesBench(string csvPath, string jsonlPath, string zipPath, string videoPath, string tifPath, string tempWorkDir)
+        {
+            KitFileBenchResult res = new KitFileBenchResult();
+
+            if (!string.IsNullOrEmpty(csvPath) && File.Exists(csvPath))
+            {
+                double mb = (new FileInfo(csvPath)).Length / (1024.0 * 1024.0);
+                long lines = 0;
+                double total = 0;
+                Dictionary<string, double> byUf = new Dictionary<string, double>();
+
+                Stopwatch sw = Stopwatch.StartNew();
+                using (StreamReader sr = new StreamReader(csvPath, Encoding.UTF8, false, 1048576))
+                {
+                    sr.ReadLine();
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        lines++;
+                        string[] parts = line.Split(',');
+                        if (parts.Length >= 11)
+                        {
+                            double val;
+                            if (double.TryParse(parts[10], NumberStyles.Any, CultureInfo.InvariantCulture, out val))
+                            {
+                                total += val;
+                                string uf = parts[3];
+                                double cur;
+                                if (byUf.TryGetValue(uf, out cur)) byUf[uf] = cur + val;
+                                else byUf[uf] = val;
+                            }
+                        }
+                    }
+                }
+                sw.Stop();
+                res.CsvLines = lines;
+                res.CsvSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
+                res.CsvMBs = Math.Round(mb / Math.Max(0.001, sw.Elapsed.TotalSeconds), 1);
+                res.CsvTotalSum = Math.Round(total, 2);
+            }
+
+            if (!string.IsNullOrEmpty(jsonlPath) && File.Exists(jsonlPath))
+            {
+                double mb = (new FileInfo(jsonlPath)).Length / (1024.0 * 1024.0);
+                long lines = 0;
+                long err500 = 0;
+
+                Stopwatch sw = Stopwatch.StartNew();
+                using (StreamReader sr = new StreamReader(jsonlPath, Encoding.UTF8, false, 1048576))
+                {
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        lines++;
+                        if (line.IndexOf("\"status_code\":500", StringComparison.Ordinal) >= 0) err500++;
+                    }
+                }
+                sw.Stop();
+                res.JsonlLines = lines;
+                res.JsonlErrors500 = err500;
+                res.JsonlSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
+                res.JsonlMBs = Math.Round(mb / Math.Max(0.001, sw.Elapsed.TotalSeconds), 1);
+            }
+
+            if (!string.IsNullOrEmpty(zipPath) && File.Exists(zipPath))
+            {
+                string extractDir = Path.Combine(tempWorkDir, "unzip_15k");
+                if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
+
+                Stopwatch swExt = Stopwatch.StartNew();
+                ZipFile.ExtractToDirectory(zipPath, extractDir);
+                swExt.Stop();
+
+                res.ZipEntries = Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories).Length;
+                res.ZipExtractSeconds = Math.Round(swExt.Elapsed.TotalSeconds, 2);
+
+                Stopwatch swClean = Stopwatch.StartNew();
+                Directory.Delete(extractDir, true);
+                swClean.Stop();
+                res.ZipCleanSeconds = Math.Round(swClean.Elapsed.TotalSeconds, 2);
+
+                byte[] textData = Encoding.UTF8.GetBytes("LOG_TESTE_COMPRESSAO_CPU_EMPRESA_2026_ITEM_0001_VALOR_1234.56_STATUS_OK\n");
+                int targetBytes = 128 * 1024 * 1024;
+                byte[] compBlock = new byte[targetBytes];
+                for (int off = 0; off < targetBytes; off += textData.Length)
+                {
+                    int copyLen = Math.Min(textData.Length, targetBytes - off);
+                    Buffer.BlockCopy(textData, 0, compBlock, off, copyLen);
+                }
+
+                Stopwatch swComp = Stopwatch.StartNew();
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    using (ZipArchive za = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                    {
+                        ZipArchiveEntry ent = za.CreateEntry("teste_compressao.log", CompressionLevel.Fastest);
+                        using (Stream es = ent.Open()) es.Write(compBlock, 0, compBlock.Length);
+                    }
+                }
+                swComp.Stop();
+                res.ZipCompressMBs = Math.Round(128.0 / Math.Max(0.001, swComp.Elapsed.TotalSeconds), 1);
+                compBlock = null;
+            }
+
+            if (!string.IsNullOrEmpty(videoPath) && File.Exists(videoPath))
+            {
+                double mb = (new FileInfo(videoPath)).Length / (1024.0 * 1024.0);
+                byte[] buf = new byte[4 * 1024 * 1024];
+                Stopwatch sw = Stopwatch.StartNew();
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream fs = new FileStream(videoPath, FileMode.Open, FileAccess.Read, FileShare.Read, buf.Length, FileOptions.SequentialScan))
+                {
+                    int n;
+                    while ((n = fs.Read(buf, 0, buf.Length)) > 0) sha.TransformBlock(buf, 0, n, null, 0);
+                    sha.TransformFinalBlock(new byte[0], 0, 0);
+                }
+                sw.Stop();
+                res.VideoSizeMB = Math.Round(mb, 1);
+                res.VideoReadSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
+                res.VideoReadMBs = Math.Round(mb / Math.Max(0.001, sw.Elapsed.TotalSeconds), 1);
+            }
+
+            if (!string.IsNullOrEmpty(tifPath) && File.Exists(tifPath))
+            {
+                double mb = (new FileInfo(tifPath)).Length / (1024.0 * 1024.0);
+                byte[] buf = new byte[4 * 1024 * 1024];
+                Stopwatch sw = Stopwatch.StartNew();
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream fs = new FileStream(tifPath, FileMode.Open, FileAccess.Read, FileShare.Read, buf.Length, FileOptions.SequentialScan))
+                {
+                    int n;
+                    while ((n = fs.Read(buf, 0, buf.Length)) > 0) sha.TransformBlock(buf, 0, n, null, 0);
+                    sha.TransformFinalBlock(new byte[0], 0, 0);
+                }
+                sw.Stop();
+                res.TifSizeMB = Math.Round(mb, 1);
+                res.TifReadSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
+                res.TifReadMBs = Math.Round(mb / Math.Max(0.001, sw.Elapsed.TotalSeconds), 1);
+            }
+
+            return res;
+        }
+    }
+
+    // =========================================================================
+    // BENCHMARK & ESTRESSE GPU OPENGL (ESTILO FURMARK - SHADER TORUS PELUDO 3D)
+    // =========================================================================
+    public static class FurGlRunner
+    {
+        private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000u;
+        private const uint WS_VISIBLE = 0x10000000u;
+        private const uint CS_OWNDC = 0x0020u;
+        private const uint PFD_FLAGS = 0x00000025u;
+        private const uint GL_VENDOR = 0x1F00u;
+        private const uint GL_RENDERER = 0x1F01u;
+        private const uint GL_VERSION = 0x1F02u;
+        private const uint GL_QUADS = 0x0007u;
+        private const uint GL_COLOR_BUFFER_BIT = 0x00004000u;
+        private const uint GL_FRAGMENT_SHADER = 0x8B30u;
+        private const uint GL_VERTEX_SHADER = 0x8B31u;
+        private const uint GL_COMPILE_STATUS = 0x8B81u;
+        private const uint GL_LINK_STATUS = 0x8B82u;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PIXELFORMATDESCRIPTOR
+        {
+            public ushort nSize, nVersion;
+            public uint dwFlags;
+            public byte iPixelType, cColorBits, cRedBits, cRedShift, cGreenBits, cGreenShift, cBlueBits, cBlueShift;
+            public byte cAlphaBits, cAlphaShift, cAccumBits, cAccumRedBits, cAccumGreenBits, cAccumBlueBits, cAccumAlphaBits;
+            public byte cDepthBits, cStencilBits, cAuxBuffers, iLayerType, bReserved;
+            public uint dwLayerMask, dwVisibleMask, dwDamageMask;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WNDCLASSEXW
+        {
+            public uint cbSize;
+            public uint style;
+            public IntPtr lpfnWndProc;
+            public int cbClsExtra;
+            public int cbWndExtra;
+            public IntPtr hInstance;
+            public IntPtr hIcon;
+            public IntPtr hCursor;
+            public IntPtr hbrBackground;
+            public string lpszMenuName;
+            public string lpszClassName;
+            public IntPtr hIconSm;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WndMsg
+        {
+            public IntPtr hwnd;
+            public uint message;
+            public IntPtr wParam;
+            public IntPtr lParam;
+            public uint time;
+            public int ptX;
+            public int ptY;
+        }
+
+        private delegate IntPtr WndProcDel(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+        private static readonly WndProcDel _wndProcKeepAlive = DefaultWndProc;
+        private static readonly object _regLock = new object();
+        private static bool _classRegistered = false;
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate uint GlCreateShaderDel(uint type);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlShaderSourceDel(uint shader, int count, IntPtr[] strPtrs, int[] lengths);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlCompileShaderDel(uint shader);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlGetShaderivDel(uint shader, uint pname, out int param);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate uint GlCreateProgramDel();
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlAttachShaderDel(uint program, uint shader);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlLinkProgramDel(uint program);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlGetProgramivDel(uint program, uint pname, out int param);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlUseProgramDel(uint program);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GlGetUniformLocationDel(uint program, [MarshalAs(UnmanagedType.LPStr)] string name);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlUniform1fDel(int loc, float v0);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlUniform2fDel(int loc, float v0, float v1);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlUniform1iDel(int loc, int v0);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlDeleteShaderDel(uint shader);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void GlDeleteProgramDel(uint program);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool WglSwapIntervalEXTDel(int interval);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string lpModuleName);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint exStyle, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyWindow(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool PeekMessageW(out WndMsg lpMsg, IntPtr hWnd, uint min, uint max, uint removeMsg);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool TranslateMessage(ref WndMsg lpMsg);
+        [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref WndMsg lpMsg);
+        [DllImport("gdi32.dll")] private static extern int ChoosePixelFormat(IntPtr hdc, ref PIXELFORMATDESCRIPTOR ppfd);
+        [DllImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetPixelFormat(IntPtr hdc, int iPixelFormat, ref PIXELFORMATDESCRIPTOR ppfd);
+        [DllImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SwapBuffers(IntPtr hdc);
+        [DllImport("opengl32.dll")] private static extern IntPtr wglCreateContext(IntPtr hdc);
+        [DllImport("opengl32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool wglMakeCurrent(IntPtr hdc, IntPtr hglrc);
+        [DllImport("opengl32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool wglDeleteContext(IntPtr hglrc);
+        [DllImport("opengl32.dll", CharSet = CharSet.Ansi)] private static extern IntPtr wglGetProcAddress(string lpszProc);
+        [DllImport("opengl32.dll")] private static extern IntPtr glGetString(uint name);
+        [DllImport("opengl32.dll")] private static extern void glViewport(int x, int y, int w, int h);
+        [DllImport("opengl32.dll")] private static extern void glClearColor(float r, float g, float b, float a);
+        [DllImport("opengl32.dll")] private static extern void glClear(uint mask);
+        [DllImport("opengl32.dll")] private static extern void glBegin(uint mode);
+        [DllImport("opengl32.dll")] private static extern void glEnd();
+        [DllImport("opengl32.dll")] private static extern void glVertex2f(float x, float y);
+        [DllImport("opengl32.dll")] private static extern void glFinish();
+
+        private static IntPtr DefaultWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+        {
+            return DefWindowProcW(hWnd, msg, wParam, lParam);
+        }
+
+        private static T LoadGl<T>(string name) where T : class
+        {
+            IntPtr p = wglGetProcAddress(name);
+            if (p == IntPtr.Zero || p.ToInt64() == 1 || p.ToInt64() == 2 || p.ToInt64() == 3 || p.ToInt64() == -1) return null;
+            return Marshal.GetDelegateForFunctionPointer(p, typeof(T)) as T;
+        }
+
+        private static void EnsureWindowClass()
+        {
+            lock (_regLock)
+            {
+                if (_classRegistered) return;
+                WNDCLASSEXW wc = new WNDCLASSEXW();
+                wc.cbSize = (uint)Marshal.SizeOf(typeof(WNDCLASSEXW));
+                wc.style = CS_OWNDC;
+                wc.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProcKeepAlive);
+                wc.hInstance = GetModuleHandleW(null);
+                wc.hCursor = LoadCursorW(IntPtr.Zero, new IntPtr(32512));
+                wc.lpszClassName = "KitFurGlWindowClass";
+                ushort atom = RegisterClassExW(ref wc);
+                if (atom != 0 || Marshal.GetLastWin32Error() == 1410) _classRegistered = true;
+            }
+        }
+
+        public static GlProbeInfo ProbeOpenGlInfo()
+        {
+            GlProbeInfo info = new GlProbeInfo();
+            IntPtr hwnd = CreateWindowExW(0, "STATIC", "glprobe", 0u, 0, 0, 64, 64, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hwnd == IntPtr.Zero) { info.Notes = "Falha CreateWindow"; return info; }
+            IntPtr hdc = GetDC(hwnd);
+            IntPtr hglrc = IntPtr.Zero;
+            try
+            {
+                PIXELFORMATDESCRIPTOR pfd = new PIXELFORMATDESCRIPTOR();
+                pfd.nSize = (ushort)Marshal.SizeOf(typeof(PIXELFORMATDESCRIPTOR));
+                pfd.nVersion = 1;
+                pfd.dwFlags = PFD_FLAGS;
+                pfd.cColorBits = 32;
+                pfd.cDepthBits = 24;
+                int pf = ChoosePixelFormat(hdc, ref pfd);
+                if (pf == 0 || !SetPixelFormat(hdc, pf, ref pfd)) { info.Notes = "Falha PixelFormat"; return info; }
+                hglrc = wglCreateContext(hdc);
+                if (hglrc == IntPtr.Zero) { info.Notes = "Falha wglCreateContext"; return info; }
+                wglMakeCurrent(hdc, hglrc);
+
+                info.Vendor = Marshal.PtrToStringAnsi(glGetString(GL_VENDOR)) ?? "Desconhecido";
+                info.Renderer = Marshal.PtrToStringAnsi(glGetString(GL_RENDERER)) ?? "Desconhecido";
+                info.GlVersion = Marshal.PtrToStringAnsi(glGetString(GL_VERSION)) ?? "Desconhecido";
+                info.HasShaders = (wglGetProcAddress("glCreateShader") != IntPtr.Zero);
+                info.Success = true;
+                info.Notes = "OK";
+                return info;
+            }
+            catch (Exception ex)
+            {
+                info.Notes = ex.Message;
+                return info;
+            }
+            finally
+            {
+                try { wglMakeCurrent(IntPtr.Zero, IntPtr.Zero); } catch { }
+                if (hglrc != IntPtr.Zero) { try { wglDeleteContext(hglrc); } catch { } }
+                if (hdc != IntPtr.Zero) ReleaseDC(hwnd, hdc);
+                DestroyWindow(hwnd);
+            }
+        }
+
+        private class GlSession : IDisposable
+        {
+            public IntPtr Hwnd;
+            public IntPtr Hdc;
+            public IntPtr Hglrc;
+            public uint Program;
+            public uint Vs;
+            public uint Fs;
+            public int LocTime;
+            public int LocRes;
+            public int LocLevel;
+            public string Vendor;
+            public string Renderer;
+            public string GlVersion;
+            public GlUseProgramDel GlUseProgram;
+            public GlUniform1fDel GlUniform1f;
+            public GlUniform2fDel GlUniform2f;
+            public GlUniform1iDel GlUniform1i;
+            public GlDeleteShaderDel GlDeleteShader;
+            public GlDeleteProgramDel GlDeleteProgram;
+            public bool Valid;
+            public string Error;
+
+            public void Dispose()
+            {
+                try { wglMakeCurrent(IntPtr.Zero, IntPtr.Zero); } catch { }
+                if (Program != 0 && GlDeleteProgram != null) { try { GlDeleteProgram(Program); } catch { } }
+                if (Vs != 0 && GlDeleteShader != null) { try { GlDeleteShader(Vs); } catch { } }
+                if (Fs != 0 && GlDeleteShader != null) { try { GlDeleteShader(Fs); } catch { } }
+                if (Hglrc != IntPtr.Zero) { try { wglDeleteContext(Hglrc); } catch { } }
+                if (Hdc != IntPtr.Zero && Hwnd != IntPtr.Zero) ReleaseDC(Hwnd, Hdc);
+                if (Hwnd != IntPtr.Zero && IsWindow(Hwnd)) DestroyWindow(Hwnd);
+                Hwnd = IntPtr.Zero; Hdc = IntPtr.Zero; Hglrc = IntPtr.Zero;
+            }
+        }
+
+        private static uint CompileShaderSafe(GlCreateShaderDel create, GlShaderSourceDel srcFn, GlCompileShaderDel compFn, GlGetShaderivDel statFn, uint type, string code)
+        {
+            uint sh = create(type);
+            if (sh == 0) return 0;
+            IntPtr pCode = Marshal.StringToHGlobalAnsi(code);
+            try
+            {
+                IntPtr[] arr = new IntPtr[] { pCode };
+                int[] lens = new int[] { code.Length };
+                srcFn(sh, 1, arr, lens);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pCode);
+            }
+            compFn(sh);
+            int ok;
+            statFn(sh, GL_COMPILE_STATUS, out ok);
+            return ok != 0 ? sh : 0;
+        }
+
+        private static GlSession OpenFurSession(int width, int height, string title)
+        {
+            GlSession ses = new GlSession();
+            EnsureWindowClass();
+
+            ses.Hwnd = CreateWindowExW(0u, "KitFurGlWindowClass", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 80, 60, width, height, IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+            if (ses.Hwnd == IntPtr.Zero)
+            {
+                ses.Error = "Nao foi possivel criar janela OpenGL.";
+                return ses;
+            }
+
+            ses.Hdc = GetDC(ses.Hwnd);
+            PIXELFORMATDESCRIPTOR pfd = new PIXELFORMATDESCRIPTOR();
+            pfd.nSize = (ushort)Marshal.SizeOf(typeof(PIXELFORMATDESCRIPTOR));
+            pfd.nVersion = 1;
+            pfd.dwFlags = PFD_FLAGS;
+            pfd.cColorBits = 32;
+            pfd.cDepthBits = 24;
+            int pf = ChoosePixelFormat(ses.Hdc, ref pfd);
+            if (pf == 0 || !SetPixelFormat(ses.Hdc, pf, ref pfd))
+            {
+                ses.Error = "PixelFormat OpenGL nao suportado.";
+                ses.Dispose();
+                return ses;
+            }
+
+            ses.Hglrc = wglCreateContext(ses.Hdc);
+            if (ses.Hglrc == IntPtr.Zero || !wglMakeCurrent(ses.Hdc, ses.Hglrc))
+            {
+                ses.Error = "Contexto OpenGL indisponivel.";
+                ses.Dispose();
+                return ses;
+            }
+
+            ses.Vendor = Marshal.PtrToStringAnsi(glGetString(GL_VENDOR)) ?? "Desconhecido";
+            ses.Renderer = Marshal.PtrToStringAnsi(glGetString(GL_RENDERER)) ?? "Desconhecido";
+            ses.GlVersion = Marshal.PtrToStringAnsi(glGetString(GL_VERSION)) ?? "Desconhecido";
+
+            GlCreateShaderDel glCreateShader = LoadGl<GlCreateShaderDel>("glCreateShader");
+            GlShaderSourceDel glShaderSource = LoadGl<GlShaderSourceDel>("glShaderSource");
+            GlCompileShaderDel glCompileShader = LoadGl<GlCompileShaderDel>("glCompileShader");
+            GlGetShaderivDel glGetShaderiv = LoadGl<GlGetShaderivDel>("glGetShaderiv");
+            GlCreateProgramDel glCreateProgram = LoadGl<GlCreateProgramDel>("glCreateProgram");
+            GlAttachShaderDel glAttachShader = LoadGl<GlAttachShaderDel>("glAttachShader");
+            GlLinkProgramDel glLinkProgram = LoadGl<GlLinkProgramDel>("glLinkProgram");
+            GlGetProgramivDel glGetProgramiv = LoadGl<GlGetProgramivDel>("glGetProgramiv");
+            ses.GlUseProgram = LoadGl<GlUseProgramDel>("glUseProgram");
+            GlGetUniformLocationDel glGetUniformLoc = LoadGl<GlGetUniformLocationDel>("glGetUniformLocation");
+            ses.GlUniform1f = LoadGl<GlUniform1fDel>("glUniform1f");
+            ses.GlUniform2f = LoadGl<GlUniform2fDel>("glUniform2f");
+            ses.GlUniform1i = LoadGl<GlUniform1iDel>("glUniform1i");
+            ses.GlDeleteShader = LoadGl<GlDeleteShaderDel>("glDeleteShader");
+            ses.GlDeleteProgram = LoadGl<GlDeleteProgramDel>("glDeleteProgram");
+            WglSwapIntervalEXTDel wglSwapInterval = LoadGl<WglSwapIntervalEXTDel>("wglSwapIntervalEXT");
+
+            if (glCreateShader == null || glShaderSource == null || glCompileShader == null || glGetShaderiv == null ||
+                glCreateProgram == null || glAttachShader == null || glLinkProgram == null || glGetProgramiv == null ||
+                ses.GlUseProgram == null || glGetUniformLoc == null || ses.GlUniform1f == null || ses.GlUniform2f == null || ses.GlUniform1i == null)
+            {
+                ses.Error = "Driver OpenGL nao expoe shaders GLSL.";
+                ses.Dispose();
+                return ses;
+            }
+
+            if (wglSwapInterval != null) { try { wglSwapInterval(0); } catch { } }
+
+            string vsSrc =
+                "#version 120\n" +
+                "varying vec2 vUv;\n" +
+                "void main() {\n" +
+                "    vUv = gl_Vertex.xy;\n" +
+                "    gl_Position = vec4(gl_Vertex.xy, 0.0, 1.0);\n" +
+                "}\n";
+
+            string fsSrc =
+                "#version 120\n" +
+                "uniform float uTime;\n" +
+                "uniform vec2 uRes;\n" +
+                "uniform int uLevel;\n" +
+                "varying vec2 vUv;\n" +
+                "mat2 rot2(float a) { float c = cos(a); float s = sin(a); return mat2(c, -s, s, c); }\n" +
+                "float sdFurTorus(vec3 p) {\n" +
+                "    p.xz *= rot2(uTime * 0.85);\n" +
+                "    p.xy *= rot2(uTime * 0.52);\n" +
+                "    float baseD = length(vec2(length(p.xz) - 1.15, p.y)) - 0.43;\n" +
+                "    float a1 = atan(p.z, p.x);\n" +
+                "    float a2 = atan(p.y, length(p.xz) - 1.15);\n" +
+                "    float fur = 0.0;\n" +
+                "    for (int f = 0; f < 10; f++) {\n" +
+                "        if (f >= uLevel) break;\n" +
+                "        float k = 14.0 + float(f) * 9.0;\n" +
+                "        fur += sin(a1 * k + sin(a2 * 18.0 + float(f))) * cos(a2 * k - uTime * 2.0) * 0.011;\n" +
+                "    }\n" +
+                "    return baseD + fur;\n" +
+                "}\n" +
+                "vec3 calcNormal(vec3 p) {\n" +
+                "    float e = 0.004;\n" +
+                "    return normalize(vec3(\n" +
+                "        sdFurTorus(p + vec3(e,0,0)) - sdFurTorus(p - vec3(e,0,0)),\n" +
+                "        sdFurTorus(p + vec3(0,e,0)) - sdFurTorus(p - vec3(0,e,0)),\n" +
+                "        sdFurTorus(p + vec3(0,0,e)) - sdFurTorus(p - vec3(0,0,e))\n" +
+                "    ));\n" +
+                "}\n" +
+                "void main() {\n" +
+                "    vec2 uv = vUv * vec2(uRes.x / max(1.0, uRes.y), 1.0);\n" +
+                "    vec3 ro = vec3(0.0, 0.0, 3.05);\n" +
+                "    vec3 rd = normalize(vec3(uv, -1.65));\n" +
+                "    float t = 0.0;\n" +
+                "    bool hit = false;\n" +
+                "    int maxSteps = 18 + uLevel * 4;\n" +
+                "    for (int i = 0; i < 64; i++) {\n" +
+                "        if (i >= maxSteps) break;\n" +
+                "        vec3 p = ro + rd * t;\n" +
+                "        float d = sdFurTorus(p);\n" +
+                "        if (d < 0.0035) { hit = true; break; }\n" +
+                "        if (t > 6.5) break;\n" +
+                "        t += d * 0.72;\n" +
+                "    }\n" +
+                "    float rBg = length(uv);\n" +
+                "    float ang = atan(uv.y, uv.x);\n" +
+                "    float tun = 0.5 + 0.5 * sin(8.0 / (rBg + 0.12) - uTime * 4.0 + sin(ang * 10.0) * 1.4);\n" +
+                "    vec3 col = mix(vec3(0.05, 0.07, 0.14), vec3(0.55, 0.22, 0.05), tun * 0.65);\n" +
+                "    if (hit) {\n" +
+                "        vec3 p = ro + rd * t;\n" +
+                "        vec3 n = calcNormal(p);\n" +
+                "        vec3 lDir = normalize(vec3(0.6, 0.8, 0.7));\n" +
+                "        float diff = max(0.15, dot(n, lDir));\n" +
+                "        float spec = pow(max(0.0, dot(reflect(-lDir, n), -rd)), 28.0);\n" +
+                "        float rim = pow(1.0 - max(0.0, dot(n, -rd)), 2.5);\n" +
+                "        float strand = 0.5 + 0.5 * sin(p.x * 42.0 + p.y * 38.0 + p.z * 45.0);\n" +
+                "        vec3 furCol = mix(vec3(0.85, 0.28, 0.03), vec3(1.0, 0.78, 0.22), strand);\n" +
+                "        col = furCol * diff + vec3(1.0, 0.85, 0.6) * spec * 0.75 + vec3(1.0, 0.45, 0.1) * rim * 0.6;\n" +
+                "    }\n" +
+                "    gl_FragColor = vec4(col, 1.0);\n" +
+                "}\n";
+
+            ses.Vs = CompileShaderSafe(glCreateShader, glShaderSource, glCompileShader, glGetShaderiv, GL_VERTEX_SHADER, vsSrc);
+            ses.Fs = CompileShaderSafe(glCreateShader, glShaderSource, glCompileShader, glGetShaderiv, GL_FRAGMENT_SHADER, fsSrc);
+            if (ses.Vs == 0 || ses.Fs == 0)
+            {
+                ses.Error = "Falha na compilacao do shader GLSL Fur-Torus.";
+                ses.Dispose();
+                return ses;
+            }
+
+            ses.Program = glCreateProgram();
+            glAttachShader(ses.Program, ses.Vs);
+            glAttachShader(ses.Program, ses.Fs);
+            glLinkProgram(ses.Program);
+            int linkOk;
+            glGetProgramiv(ses.Program, GL_LINK_STATUS, out linkOk);
+            if (linkOk == 0)
+            {
+                ses.Error = "Falha no link do programa GLSL.";
+                ses.Dispose();
+                return ses;
+            }
+
+            ses.LocTime = glGetUniformLoc(ses.Program, "uTime");
+            ses.LocRes = glGetUniformLoc(ses.Program, "uRes");
+            ses.LocLevel = glGetUniformLoc(ses.Program, "uLevel");
+            ses.Valid = true;
+            return ses;
+        }
+
+        private static bool PumpWindow(IntPtr hwnd)
+        {
+            WndMsg msg;
+            while (PeekMessageW(out msg, IntPtr.Zero, 0, 0, 1u))
+            {
+                TranslateMessage(ref msg);
+                DispatchMessageW(ref msg);
+            }
+            return IsWindow(hwnd);
+        }
+
+        private static void DrawFurFrame(GlSession ses, int width, int height, float timeSec, int level)
+        {
+            glViewport(0, 0, width, height);
+            glClearColor(0.05f, 0.07f, 0.14f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            ses.GlUseProgram(ses.Program);
+            if (ses.LocTime >= 0) ses.GlUniform1f(ses.LocTime, timeSec);
+            if (ses.LocRes >= 0) ses.GlUniform2f(ses.LocRes, (float)width, (float)height);
+            if (ses.LocLevel >= 0) ses.GlUniform1i(ses.LocLevel, level);
+            glBegin(GL_QUADS);
+            glVertex2f(-1.0f, -1.0f);
+            glVertex2f(1.0f, -1.0f);
+            glVertex2f(1.0f, 1.0f);
+            glVertex2f(-1.0f, 1.0f);
+            glEnd();
+            SwapBuffers(ses.Hdc);
+            glFinish();
+        }
+
+        public static FurGlResult RunFurBenchmark(int width, int height, int durationSec)
+        {
+            FurGlResult res = new FurGlResult();
+            res.Width = width;
+            res.Height = height;
+
+            Thread glThread = new Thread(() =>
+            {
+                GlSession ses = OpenFurSession(width, height, "Kit Teste Maquinas - FurBench OpenGL (Estilo FurMark)");
+                if (!ses.Valid)
+                {
+                    res.Success = false;
+                    res.Notes = ses.Error;
+                    return;
+                }
+
+                try
+                {
+                    res.Vendor = ses.Vendor;
+                    res.Renderer = ses.Renderer;
+                    res.GlVersion = ses.GlVersion;
+
+                    int level = 3;
+                    int maxLvl = level;
+                    int reductions = 0;
+                    List<double> frameMsList = new List<double>();
+
+                    Stopwatch totalSw = Stopwatch.StartNew();
+                    Stopwatch winSw = Stopwatch.StartNew();
+                    Stopwatch frameSw = Stopwatch.StartNew();
+                    int framesInWin = 0;
+
+                    while (totalSw.Elapsed.TotalSeconds < durationSec)
+                    {
+                        if (!PumpWindow(ses.Hwnd)) break;
+
+                        frameSw.Restart();
+                        DrawFurFrame(ses, width, height, (float)totalSw.Elapsed.TotalSeconds, level);
+                        frameSw.Stop();
+
+                        double fms = Math.Max(0.05, frameSw.Elapsed.TotalMilliseconds);
+                        frameMsList.Add(fms);
+                        framesInWin++;
+
+                        // Protecao anti-TDR imediata
+                        if (fms > 220.0 && level > 1)
+                        {
+                            level = Math.Max(1, level - 2);
+                            reductions++;
+                        }
+
+                        if (winSw.Elapsed.TotalSeconds >= 2.0)
+                        {
+                            double wSec = Math.Max(0.1, winSw.Elapsed.TotalSeconds);
+                            double fps = framesInWin / wSec;
+
+                            if (fps >= 110.0 && level < 10) level = Math.Min(10, level + 2);
+                            else if (fps >= 55.0 && level < 10) level++;
+                            else if (fps < 18.0 && level > 1)
+                            {
+                                level--;
+                                reductions++;
+                            }
+
+                            if (level > maxLvl) maxLvl = level;
+
+                            FurGlSample smp = new FurGlSample();
+                            smp.ElapsedSec = Math.Round(totalSw.Elapsed.TotalSeconds, 1);
+                            smp.Fps = Math.Round(fps, 1);
+                            smp.FrameMs = Math.Round(1000.0 / Math.Max(0.1, fps), 2);
+                            smp.ShaderLevel = level;
+                            res.Samples.Add(smp);
+
+                            double rem = Math.Max(0.0, durationSec - totalSw.Elapsed.TotalSeconds);
+                            SetWindowTextW(ses.Hwnd, string.Format(
+                                "FurBench OpenGL ({0}) | Nv {1}/10 | {2:0.0} FPS | Restam {3:0}s",
+                                res.Renderer, level, fps, rem));
+
+                            framesInWin = 0;
+                            winSw.Restart();
+                        }
+                    }
+
+                    totalSw.Stop();
+                    res.DurationSec = Math.Round(totalSw.Elapsed.TotalSeconds, 2);
+
+                    if (frameMsList.Count > 0)
+                    {
+                        double sumMs = 0;
+                        double minMs = 99999.0;
+                        double maxMs = 0;
+                        for (int i = 0; i < frameMsList.Count; i++)
+                        {
+                            double v = frameMsList[i];
+                            sumMs += v;
+                            if (v < minMs) minMs = v;
+                            if (v > maxMs) maxMs = v;
+                        }
+                        frameMsList.Sort();
+                        int idx99 = Math.Min(frameMsList.Count - 1, (int)(frameMsList.Count * 0.99));
+                        double p99Ms = frameMsList[idx99];
+
+                        res.AvgFrameMs = Math.Round(sumMs / frameMsList.Count, 2);
+                        res.AvgFps = Math.Round(frameMsList.Count / Math.Max(0.1, totalSw.Elapsed.TotalSeconds), 1);
+                        res.MaxFps = Math.Round(1000.0 / Math.Max(0.05, minMs), 1);
+                        res.MinFps = Math.Round(1000.0 / Math.Max(0.05, maxMs), 1);
+                        res.P1LowFps = Math.Round(1000.0 / Math.Max(0.05, p99Ms), 1);
+                    }
+
+                    double lvlAcc = 0;
+                    for (int i = 0; i < res.Samples.Count; i++) lvlAcc += res.Samples[i].ShaderLevel;
+                    res.AvgLevel = res.Samples.Count > 0 ? Math.Round(lvlAcc / res.Samples.Count, 1) : level;
+                    res.MaxLevel = maxLvl;
+                    res.Reductions = reductions;
+
+                    if (res.Samples.Count >= 3)
+                    {
+                        FurGlSample sFirst = res.Samples[0];
+                        FurGlSample sLast = res.Samples[res.Samples.Count - 1];
+                        double eFirst = sFirst.Fps * (1.0 + sFirst.ShaderLevel * 0.35);
+                        double eLast = sLast.Fps * (1.0 + sLast.ShaderLevel * 0.35);
+                        res.GpuThermalStabilityPct = eFirst > 0 ? Math.Round(Math.Min(100.0, (eLast / eFirst) * 100.0), 1) : 100.0;
+                    }
+                    else
+                    {
+                        res.GpuThermalStabilityPct = 100.0;
+                    }
+
+                    res.FurScore = Math.Round(res.AvgFps * (1.0 + res.AvgLevel * 0.45) * 10.0, 0);
+                    res.Success = true;
+                    res.Notes = "FurBench OpenGL concluido com sucesso.";
+                }
+                catch (Exception ex)
+                {
+                    res.Success = false;
+                    res.Notes = "Erro no loop OpenGL: " + ex.Message;
+                }
+                finally
+                {
+                    ses.Dispose();
+                }
+            });
+
+            glThread.SetApartmentState(ApartmentState.STA);
+            glThread.IsBackground = true;
+            glThread.Start();
+            if (!glThread.Join((durationSec + 10) * 1000))
+            {
+                res.Success = false;
+                res.Notes = "Timeout no FurBench OpenGL.";
+            }
+            return res;
+        }
+
+        public static void RunStressLoop(int width, int height, Func<bool> keepRunning, Func<int> getCpuLoadPct, Action<double, int, bool> reportStats)
+        {
+            GlSession ses = OpenFurSession(width, height, "Estresse Combinado GPU OpenGL (Fur-Torus)");
+            if (!ses.Valid)
+            {
+                reportStats(0.0, 0, false);
+                return;
+            }
+
+            try
+            {
+                int level = 3;
+                Stopwatch totalSw = Stopwatch.StartNew();
+                Stopwatch winSw = Stopwatch.StartNew();
+                Stopwatch frameSw = Stopwatch.StartNew();
+                int frames = 0;
+
+                while (keepRunning() && PumpWindow(ses.Hwnd))
+                {
+                    int targetCpuPct = getCpuLoadPct();
+                    if (targetCpuPct < 50 && level > 2) level = Math.Max(1, level - 1);
+
+                    frameSw.Restart();
+                    DrawFurFrame(ses, width, height, (float)totalSw.Elapsed.TotalSeconds, level);
+                    frameSw.Stop();
+
+                    double fms = frameSw.Elapsed.TotalMilliseconds;
+                    frames++;
+                    if (fms > 220.0 && level > 1)
+                    {
+                        level = Math.Max(1, level - 2);
+                        reportStats(1000.0 / fms, level, true);
+                    }
+
+                    if (winSw.Elapsed.TotalSeconds >= 1.5)
+                    {
+                        double fps = frames / Math.Max(0.1, winSw.Elapsed.TotalSeconds);
+                        bool hitLimit = false;
+                        if (fps >= 45.0 && targetCpuPct >= 80 && level < 10) level++;
+                        else if (fps < 14.0 && level > 1)
+                        {
+                            level--;
+                            hitLimit = true;
+                        }
+                        reportStats(Math.Round(fps, 1), level, hitLimit);
+                        SetWindowTextW(ses.Hwnd, string.Format("Estresse Combinado Full-System | GPU Nv {0}/10 | {1:0.0} FPS", level, fps));
+                        frames = 0;
+                        winSw.Restart();
+                    }
+
+                    // Pequena folga se sistema pediu reducao forte
+                    if (targetCpuPct < 60) Thread.Sleep(15);
+                }
+            }
+            catch { }
+            finally
+            {
+                ses.Dispose();
+            }
+        }
+    }
+
+    // =========================================================================
+    // MOTOR DE ESTRESSE SUSTENTADO ADAPTATIVO EM MALHA FECHADA (CPU+GPU+RAM+DISCO)
+    // =========================================================================
+    public class AdaptiveStressEngine : IDisposable
+    {
+        private volatile bool _running = false;
+        private volatile int _currentLoadPct = 85;
+        private volatile int _targetRamBlocks = 2;
+        private volatile bool _oomHit = false;
+        private long _opsCounter = 0;
+        private double _lastDiskOpMs = 0;
+
+        private readonly object _jitterLock = new object();
+        private double _tickMaxJitterMs = 0;
+        private double _tickJitterSumMs = 0;
+        private int _tickJitterCount = 0;
+
+        private readonly object _ramLock = new object();
+        private readonly List<byte[]> _ramHold = new List<byte[]>();
+
+        private readonly List<Thread> _threads = new List<Thread>();
+        private string _workDir;
+        private long _totalRamBytes;
+        private bool _is64Bit;
+        private int _maxRamBlocks;
+
+        private long _prevIdle, _prevKernel, _prevUser;
+        private Stopwatch _tickSw;
+        private double _peakOpsPerSec = 0;
+        private double _lastReductionSec = -100.0;
+        private int _healthyTicks = 0;
+        private int _throttleDropTicks = 0;
+
+        private readonly List<StressSample> _samples = new List<StressSample>();
+        private readonly List<string> _events = new List<string>();
+        private int _reductions = 0;
+        private int _recoveries = 0;
+        private int _minLoadPct = 100;
+        private double _peakRamMB = 0;
+        private double _maxRamPct = 0;
+        private double _worstJitterMs = 0;
+        private double _maxDiskOpMs = 0;
+        private bool _sawCpuJitter = false;
+        private bool _sawRamLimit = false;
+        private bool _sawDiskLimit = false;
+        private bool _sawThrottle = false;
+
+        private bool _gpuStressEnabled = false;
+        private volatile int _gpuLevel = 3;
+        private volatile float _gpuFps = 0.0f;
+        private volatile bool _gpuLimitFlag = false;
+        private double _gpuFpsSum = 0;
+        private int _gpuFpsSamples = 0;
+        private int _maxGpuLevel = 0;
+        private int _gpuReductions = 0;
+
+        public void Start(string workDir, long totalRamBytes)
+        {
+            Start(workDir, totalRamBytes, false);
+        }
+
+        public void Start(string workDir, long totalRamBytes, bool enableGpuStress)
+        {
+            _workDir = workDir;
+            _totalRamBytes = totalRamBytes;
+            _is64Bit = (IntPtr.Size == 8);
+            _gpuStressEnabled = enableGpuStress;
+            Directory.CreateDirectory(_workDir);
+
+            long maxHoldBytes = _is64Bit
+                ? Math.Min(20L * 1024 * 1024 * 1024, (long)(totalRamBytes * 0.65))
+                : 512L * 1024 * 1024;
+            _maxRamBlocks = (int)Math.Max(1L, maxHoldBytes / (128L * 1024 * 1024));
+            _targetRamBlocks = Math.Min(_maxRamBlocks, Math.Max(2, (int)((totalRamBytes * 0.25) / (128L * 1024 * 1024))));
+
+            long[] t0 = Runner.GetCpuSystemTimes();
+            _prevIdle = t0[0]; _prevKernel = t0[1]; _prevUser = t0[2];
+            _tickSw = Stopwatch.StartNew();
+            _running = true;
+
+            int cpuThreads = Math.Max(1, Environment.ProcessorCount);
+            for (int t = 0; t < cpuThreads; t++)
+            {
+                int tid = t;
+                Thread th = new Thread(() => CpuWorker(tid, cpuThreads));
+                th.IsBackground = true;
+                th.Priority = ThreadPriority.BelowNormal;
+                th.Start();
+                _threads.Add(th);
+            }
+
+            Thread ramTh = new Thread(RamWorker);
+            ramTh.IsBackground = true;
+            ramTh.Priority = ThreadPriority.BelowNormal;
+            ramTh.Start();
+            _threads.Add(ramTh);
+
+            Thread diskTh = new Thread(DiskWorker);
+            diskTh.IsBackground = true;
+            diskTh.Priority = ThreadPriority.BelowNormal;
+            diskTh.Start();
+            _threads.Add(diskTh);
+
+            Thread wdTh = new Thread(WatchdogWorker);
+            wdTh.IsBackground = true;
+            wdTh.Priority = ThreadPriority.AboveNormal;
+            wdTh.Start();
+            _threads.Add(wdTh);
+
+            if (enableGpuStress)
+            {
+                Thread gpuTh = new Thread(() =>
+                {
+                    FurGlRunner.RunStressLoop(
+                        760, 440,
+                        () => _running,
+                        () => _currentLoadPct,
+                        (fps, lvl, hitLimit) =>
+                        {
+                            _gpuFps = (float)fps;
+                            _gpuLevel = lvl;
+                            if (hitLimit) _gpuLimitFlag = true;
+                        });
+                });
+                gpuTh.SetApartmentState(ApartmentState.STA);
+                gpuTh.IsBackground = true;
+                gpuTh.Start();
+                _threads.Add(gpuTh);
+            }
+
+            _events.Add("00:00 - Inicio do estresse sustentado adaptativo em 85% de carga alvo.");
+        }
+
+        private void CpuWorker(int tid, int totalThreads)
+        {
+            double[] matA = new double[48 * 48];
+            double[] matB = new double[48 * 48];
+            double[] matC = new double[48 * 48];
+            for (int i = 0; i < matA.Length; i++)
+            {
+                matA[i] = ((i + tid) % 53) * 0.021 + 0.1;
+                matB[i] = ((i * 5 + tid) % 47) * 0.019 + 0.2;
+            }
+            byte[] buf = new byte[16384];
+            for (int i = 0; i < buf.Length; i++) buf[i] = (byte)((i + tid) & 0xFF);
+            byte[] encBuf = new byte[16384 + 32];
+            byte[] aesKey = new byte[32];
+            byte[] aesIv = new byte[16];
+            for (int i = 0; i < 32; i++) aesKey[i] = (byte)(i + tid);
+
+            using (SHA256 sha = SHA256.Create())
+            using (Aes aes = Aes.Create())
+            {
+                aes.KeySize = 256;
+                aes.Key = aesKey;
+                aes.IV = aesIv;
+                using (ICryptoTransform enc = aes.CreateEncryptor())
+                {
+                    int iter = 0;
+                    Stopwatch swDuty = Stopwatch.StartNew();
+                    while (_running)
+                    {
+                        int pct = _currentLoadPct;
+                        int active = Math.Max(1, (int)Math.Ceiling(totalThreads * (pct / 100.0)));
+                        if (tid >= active)
+                        {
+                            Thread.Sleep(60);
+                            swDuty.Restart();
+                            continue;
+                        }
+
+                        for (int i = 0; i < 48; i++)
+                        {
+                            int r = i * 48;
+                            for (int k = 0; k < 48; k++)
+                            {
+                                double aik = matA[r + k];
+                                int bk = k * 48;
+                                for (int j = 0; j < 48; j++) matC[r + j] += aik * matB[bk + j];
+                            }
+                        }
+                        double acc = matC[(iter * 7) % matC.Length] * 0.0001;
+                        for (int k = 0; k < 400; k++)
+                        {
+                            acc += Math.Sqrt(Math.Abs(Math.Sin(k * 0.13 + acc) * Math.Cos(k * 0.07)));
+                        }
+                        buf[0] = (byte)(iter & 0xFF);
+                        buf[1] = (byte)(acc);
+                        sha.ComputeHash(buf);
+                        enc.TransformBlock(buf, 0, buf.Length, encBuf, 0);
+
+                        iter++;
+                        Interlocked.Increment(ref _opsCounter);
+
+                        // Aplica duty-cycle apenas em janela de ~90ms para evitar quantizacao de 15ms do Thread.Sleep
+                        if (pct < 100 && swDuty.ElapsedMilliseconds >= 90)
+                        {
+                            double workMs = swDuty.Elapsed.TotalMilliseconds;
+                            int sleepMs = (int)Math.Min(180.0, Math.Max(1.0, workMs * ((100.0 - pct) / Math.Max(10.0, pct))));
+                            if (sleepMs >= 12) Thread.Sleep(sleepMs);
+                            swDuty.Restart();
+                        }
+                    }
+                }
+            }
+        }
+
+        private void RamWorker()
+        {
+            int blockSize = 128 * 1024 * 1024;
+            int touchCursor = 0;
+            while (_running)
+            {
+                try
+                {
+                    long[] mem = Runner.GetMemoryBytes();
+                    long avail = mem[1];
+                    long minFreeReserve = Math.Max(1024L * 1024 * 1024, (long)(_totalRamBytes * 0.14));
+
+                    lock (_ramLock)
+                    {
+                        while (_ramHold.Count > _targetRamBlocks && _ramHold.Count > 0)
+                        {
+                            _ramHold.RemoveAt(_ramHold.Count - 1);
+                        }
+
+                        if (_ramHold.Count < _targetRamBlocks && _ramHold.Count < _maxRamBlocks && avail > (minFreeReserve + 256L * 1024 * 1024))
+                        {
+                            byte[] blk = new byte[blockSize];
+                            for (int p = 0; p < blockSize; p += 4096) blk[p] = (byte)((p >> 12) & 0xFF);
+                            _ramHold.Add(blk);
+                        }
+
+                        if (_ramHold.Count > 0)
+                        {
+                            byte[] cur = _ramHold[touchCursor % _ramHold.Count];
+                            for (int p = 0; p < cur.Length; p += 16384)
+                            {
+                                cur[p] = (byte)(cur[p] + 1);
+                            }
+                            touchCursor++;
+                        }
+                    }
+                }
+                catch (OutOfMemoryException)
+                {
+                    _oomHit = true;
+                    lock (_ramLock)
+                    {
+                        if (_ramHold.Count > 0) _ramHold.RemoveAt(_ramHold.Count - 1);
+                        _targetRamBlocks = Math.Max(1, _ramHold.Count);
+                    }
+                    GC.Collect(2, GCCollectionMode.Forced, false);
+                }
+                catch { }
+                Thread.Sleep(180);
+            }
+        }
+
+        private void DiskWorker()
+        {
+            string stressFile = Path.Combine(_workDir, "stress_sustained_io.bin");
+            int chunk4M = 4 * 1024 * 1024;
+            byte[] buf = new byte[chunk4M];
+            Random rng = new Random(909);
+            rng.NextBytes(buf);
+            byte[] k4 = new byte[4096];
+
+            try
+            {
+                using (FileStream fs = new FileStream(stressFile, FileMode.Create, FileAccess.Write, FileShare.None, chunk4M, FileOptions.WriteThrough))
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        if (!_running) break;
+                        fs.Write(buf, 0, chunk4M);
+                    }
+                }
+
+                while (_running)
+                {
+                    Stopwatch sw = Stopwatch.StartNew();
+                    try
+                    {
+                        using (FileStream fs = new FileStream(stressFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.WriteThrough | FileOptions.RandomAccess))
+                        {
+                            long fileLen = fs.Length;
+                            long blockPos = ((long)rng.Next(0, 15)) * chunk4M;
+                            if (blockPos + chunk4M <= fileLen)
+                            {
+                                fs.Seek(blockPos, SeekOrigin.Begin);
+                                fs.Write(buf, 0, chunk4M);
+                            }
+                            for (int q = 0; q < 24; q++)
+                            {
+                                long p4 = ((long)rng.Next(0, 16000)) * 4096L;
+                                if (p4 + 4096 <= fileLen)
+                                {
+                                    fs.Seek(p4, SeekOrigin.Begin);
+                                    fs.Read(k4, 0, 4096);
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                    sw.Stop();
+                    _lastDiskOpMs = sw.Elapsed.TotalMilliseconds;
+
+                    int pct = _currentLoadPct;
+                    int basePause = Math.Max(80, (105 - pct) * 8);
+                    if (_lastDiskOpMs > 800.0) basePause += 350;
+                    Thread.Sleep(basePause);
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(stressFile)) File.Delete(stressFile); } catch { }
+            }
+        }
+
+        private void WatchdogWorker()
+        {
+            Stopwatch sw = new Stopwatch();
+            while (_running)
+            {
+                sw.Restart();
+                Thread.Sleep(50);
+                sw.Stop();
+                double jitter = Math.Max(0.0, sw.Elapsed.TotalMilliseconds - 50.0);
+                lock (_jitterLock)
+                {
+                    if (jitter > _tickMaxJitterMs) _tickMaxJitterMs = jitter;
+                    _tickJitterSumMs += jitter;
+                    _tickJitterCount++;
+                }
+            }
+        }
+
+        public StressSample CollectSample(double elapsedSec)
+        {
+            double dt = Math.Max(0.2, _tickSw.Elapsed.TotalSeconds);
+            _tickSw.Restart();
+
+            long ops = Interlocked.Exchange(ref _opsCounter, 0);
+            double opsPerSec = ops / dt;
+
+            long[] curT = Runner.GetCpuSystemTimes();
+            long dIdle = curT[0] - _prevIdle;
+            long dKernel = curT[1] - _prevKernel;
+            long dUser = curT[2] - _prevUser;
+            _prevIdle = curT[0]; _prevKernel = curT[1]; _prevUser = curT[2];
+            long totalSys = dKernel + dUser;
+            double cpuPct = (totalSys > 0) ? Math.Min(100.0, Math.Max(0.0, ((totalSys - dIdle) * 100.0) / totalSys)) : 0.0;
+
+            long[] mem = Runner.GetMemoryBytes();
+            double ramTotal = Math.Max(1.0, (double)mem[0]);
+            double ramAvail = (double)mem[1];
+            double ramUsedMb = (ramTotal - ramAvail) / (1024.0 * 1024.0);
+            double ramPct = ((ramTotal - ramAvail) * 100.0) / ramTotal;
+
+            double maxJitter, avgJitter;
+            lock (_jitterLock)
+            {
+                maxJitter = _tickMaxJitterMs;
+                avgJitter = _tickJitterCount > 0 ? (_tickJitterSumMs / _tickJitterCount) : 0.0;
+                _tickMaxJitterMs = 0;
+                _tickJitterSumMs = 0;
+                _tickJitterCount = 0;
+            }
+            double diskMs = _lastDiskOpMs;
+            bool oomNow = _oomHit;
+            _oomHit = false;
+
+            if (ramUsedMb > _peakRamMB) _peakRamMB = ramUsedMb;
+            if (ramPct > _maxRamPct) _maxRamPct = ramPct;
+            if (maxJitter > _worstJitterMs) _worstJitterMs = maxJitter;
+            if (diskMs > _maxDiskOpMs) _maxDiskOpMs = diskMs;
+
+            if (elapsedSec >= 6.0 && _currentLoadPct >= 90 && opsPerSec > _peakOpsPerSec)
+            {
+                _peakOpsPerSec = opsPerSec;
+            }
+            if (_peakOpsPerSec <= 0.0) _peakOpsPerSec = Math.Max(1.0, opsPerSec);
+
+            double expectedFactor = _currentLoadPct / 100.0;
+            double adjustedPeak = _peakOpsPerSec * Math.Max(0.2, expectedFactor);
+            double normPct = Math.Min(110.0, (opsPerSec / adjustedPeak) * 100.0);
+            if (_currentLoadPct >= 95 && elapsedSec > 12.0 && normPct < 72.0) _throttleDropTicks++;
+            else _throttleDropTicks = 0;
+
+            int oldLoad = _currentLoadPct;
+            int newLoad = oldLoad;
+            string actionNote = "Estavel";
+            string timeTag = string.Format("{0:00}:{1:00}", (int)(elapsedSec / 60), (int)(elapsedSec % 60));
+
+            bool strongOverload = (maxJitter > 300.0 || ramPct >= 88.0 || diskMs > 2500.0 || oomNow);
+            bool modOverload = (!strongOverload) && (maxJitter > 140.0 || ramPct >= 84.0 || diskMs > 1200.0 || _throttleDropTicks >= 2);
+
+            if (strongOverload)
+            {
+                newLoad = Math.Max(20, oldLoad - 15);
+                _lastReductionSec = elapsedSec;
+                _healthyTicks = 0;
+                _throttleDropTicks = 0;
+
+                List<string> reasons = new List<string>();
+                if (maxJitter > 300.0) { reasons.Add(string.Format("Engasgo/Jitter {0:0}ms", maxJitter)); _sawCpuJitter = true; }
+                if (ramPct >= 88.0 || oomNow)
+                {
+                    reasons.Add(string.Format("RAM {0:0}%", ramPct));
+                    _sawRamLimit = true;
+                    lock (_ramLock) { _targetRamBlocks = Math.Max(1, _targetRamBlocks - 2); }
+                }
+                if (diskMs > 2500.0) { reasons.Add(string.Format("Disco {0:0}ms", diskMs)); _sawDiskLimit = true; }
+                string rTxt = string.Join(", ", reasons.ToArray());
+                actionNote = string.Format("REDUCAO FORTE ({0}%->{1}%): {2}", oldLoad, newLoad, rTxt);
+                if (newLoad < oldLoad)
+                {
+                    _reductions++;
+                    _events.Add(string.Format("{0} - Carga reduzida de {1}% -> {2}% ({3})", timeTag, oldLoad, newLoad, rTxt));
+                }
+            }
+            else if (modOverload)
+            {
+                newLoad = Math.Max(20, oldLoad - 8);
+                _lastReductionSec = elapsedSec;
+                _healthyTicks = 0;
+                _throttleDropTicks = 0;
+
+                List<string> reasons = new List<string>();
+                if (maxJitter > 140.0) { reasons.Add(string.Format("Jitter {0:0}ms", maxJitter)); _sawCpuJitter = true; }
+                if (ramPct >= 84.0)
+                {
+                    reasons.Add(string.Format("RAM {0:0}%", ramPct));
+                    _sawRamLimit = true;
+                    lock (_ramLock) { _targetRamBlocks = Math.Max(1, _targetRamBlocks - 1); }
+                }
+                if (diskMs > 1200.0) { reasons.Add(string.Format("Disco {0:0}ms", diskMs)); _sawDiskLimit = true; }
+                if (reasons.Count == 0) { reasons.Add("Queda de vazao/Throttling"); _sawThrottle = true; }
+
+                string rTxt = string.Join(", ", reasons.ToArray());
+                actionNote = string.Format("REDUCAO ({0}%->{1}%): {2}", oldLoad, newLoad, rTxt);
+                if (newLoad < oldLoad)
+                {
+                    _reductions++;
+                    _events.Add(string.Format("{0} - Carga reduzida de {1}% -> {2}% ({3})", timeTag, oldLoad, newLoad, rTxt));
+                }
+            }
+            else
+            {
+                bool isClean = (maxJitter < 65.0 && ramPct < 78.0 && diskMs < 400.0);
+                if (isClean)
+                {
+                    _healthyTicks++;
+                    if (oldLoad < 100 && ((elapsedSec <= 9.0) || (_healthyTicks >= 2 && (elapsedSec - _lastReductionSec) >= 9.0)))
+                    {
+                        newLoad = Math.Min(100, oldLoad + 5);
+                        if (_targetRamBlocks < _maxRamBlocks && ramPct < 72.0) _targetRamBlocks++;
+                        _healthyTicks = 0;
+                        _recoveries++;
+                        actionNote = string.Format("SUBIDA ({0}%->{1}%)", oldLoad, newLoad);
+                        _events.Add(string.Format("{0} - Carga elevada de {1}% -> {2}% (sistema estavel)", timeTag, oldLoad, newLoad));
+                    }
+                }
+                else
+                {
+                    _healthyTicks = 0;
+                }
+            }
+
+            _currentLoadPct = newLoad;
+            if (newLoad < _minLoadPct) _minLoadPct = newLoad;
+
+            double curGpuFps = _gpuFps;
+            int curGpuLvl = _gpuLevel;
+            if (_gpuLimitFlag)
+            {
+                _gpuReductions++;
+                _gpuLimitFlag = false;
+                _events.Add(string.Format("{0} - GPU OpenGL reduziu shader para nivel {1}/10 ({2:0.0} FPS)", timeTag, curGpuLvl, curGpuFps));
+            }
+            if (curGpuFps > 0.0)
+            {
+                _gpuFpsSum += curGpuFps;
+                _gpuFpsSamples++;
+            }
+            if (curGpuLvl > _maxGpuLevel) _maxGpuLevel = curGpuLvl;
+
+            StressSample smp = new StressSample();
+            smp.ElapsedSec = Math.Round(elapsedSec, 1);
+            smp.LoadPct = newLoad;
+            smp.CpuPct = Math.Round(cpuPct, 1);
+            smp.RamPct = Math.Round(ramPct, 1);
+            smp.RamFreeMB = Math.Round(ramAvail / (1024.0 * 1024.0), 0);
+            smp.ThroughputOpsPerSec = Math.Round(opsPerSec, 1);
+            smp.NormThroughputPct = Math.Round(normPct, 1);
+            smp.MaxJitterMs = Math.Round(maxJitter, 1);
+            smp.AvgJitterMs = Math.Round(avgJitter, 1);
+            smp.DiskOpMs = Math.Round(diskMs, 1);
+            smp.GpuFps = curGpuFps;
+            smp.GpuLevel = curGpuLvl;
+            smp.ActionNote = actionNote;
+            _samples.Add(smp);
+            return smp;
+        }
+
+        public StressSummary Finish()
+        {
+            Stop();
+
+            StressSummary sum = new StressSummary();
+            sum.Samples = new List<StressSample>(_samples);
+            sum.Events = new List<string>(_events);
+            sum.ReductionsCount = _reductions;
+            sum.RecoveriesCount = _recoveries;
+            sum.MinLoadPct = _minLoadPct;
+            sum.PeakOpsPerSec = Math.Round(_peakOpsPerSec, 1);
+            sum.PeakRamMB = Math.Round(_peakRamMB, 0);
+            sum.MaxRamPct = Math.Round(_maxRamPct, 1);
+            sum.WorstJitterMs = Math.Round(_worstJitterMs, 1);
+            sum.MaxDiskOpMs = Math.Round(_maxDiskOpMs, 1);
+            sum.GpuStressEnabled = _gpuStressEnabled;
+            sum.AvgGpuFps = _gpuFpsSamples > 0 ? Math.Round(_gpuFpsSum / _gpuFpsSamples, 1) : 0.0;
+            sum.MaxGpuLevel = _maxGpuLevel;
+            sum.GpuReductions = _gpuReductions;
+
+            if (_samples.Count > 0)
+            {
+                double loadAcc = 0;
+                for (int i = 0; i < _samples.Count; i++) loadAcc += _samples[i].LoadPct;
+                sum.AvgLoadPct = Math.Round(loadAcc / _samples.Count, 1);
+                sum.DurationSec = _samples[_samples.Count - 1].ElapsedSec;
+
+                // Estabilidade termica comparando eficiencia normalizada no fim vs inicio (evita distorcao da rampa)
+                List<double> normSeries = new List<double>();
+                for (int i = 0; i < _samples.Count; i++)
+                {
+                    if (_samples[i].LoadPct >= 85 && _samples[i].ElapsedSec >= 6.0)
+                    {
+                        normSeries.Add(_samples[i].ThroughputOpsPerSec / Math.Max(20.0, (double)_samples[i].LoadPct));
+                    }
+                }
+                if (normSeries.Count >= 4)
+                {
+                    double earlyPeak = 0;
+                    int earlyCount = Math.Max(1, normSeries.Count / 2);
+                    for (int i = 0; i < earlyCount; i++)
+                    {
+                        if (normSeries[i] > earlyPeak) earlyPeak = normSeries[i];
+                    }
+                    int tailN = Math.Min(3, normSeries.Count);
+                    double tailAvg = 0;
+                    for (int i = normSeries.Count - tailN; i < normSeries.Count; i++) tailAvg += normSeries[i];
+                    tailAvg /= tailN;
+                    sum.EndOpsPerSec = _samples[_samples.Count - 1].ThroughputOpsPerSec;
+                    sum.ThermalStabilityPct = earlyPeak > 0
+                        ? Math.Round(Math.Min(100.0, (tailAvg / earlyPeak) * 100.0), 1)
+                        : 100.0;
+                }
+                else
+                {
+                    sum.EndOpsPerSec = _samples[_samples.Count - 1].ThroughputOpsPerSec;
+                    sum.ThermalStabilityPct = 100.0;
+                }
+            }
+            else
+            {
+                sum.AvgLoadPct = 100.0;
+                sum.ThermalStabilityPct = 100.0;
+            }
+
+            if (_sawCpuJitter) sum.Bottlenecks.Add("CPU / Agendador engasgou sob carga maxima (picos de latencia no sistema)");
+            if (_sawRamLimit) sum.Bottlenecks.Add("Memoria RAM atingiu limite operacional (>84%) — controlador aliviou alocacao");
+            if (_sawDiskLimit) sum.Bottlenecks.Add("Disco interno saturou sob I/O concorrente (>1200 ms por operacao)");
+            if (_sawThrottle) sum.Bottlenecks.Add("Queda de vazao sustentada por provavel Thermal Throttling / limite TDP");
+            if (sum.Bottlenecks.Count == 0) sum.Bottlenecks.Add("Nenhum gargalo critico detectado — segurou a carga sustentada sem recuar.");
+
+            return sum;
+        }
+
+        public void Stop()
+        {
+            _running = false;
+            for (int i = 0; i < _threads.Count; i++)
+            {
+                try { _threads[i].Join(1500); } catch { }
+            }
+            _threads.Clear();
+            lock (_ramLock) { _ramHold.Clear(); }
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public void Dispose()
+        {
+            Stop();
+        }
+    }
+}
+"@
+
+Write-Sec "1/8 - Carregando motores de benchmark (.NET + GPU DirectX)"
+Add-Type -TypeDefinition $coreCsharp -ReferencedAssemblies @("System.IO.Compression", "System.IO.Compression.FileSystem")
+Write-Ok "Motor principal KitBench.Core compilado."
+
+# Tenta carregar modulo opcional WPF 3D DirectX
+$Gpu3dAvailable = $false
+$RenderTier = 0
+$MaxTextureSize = "Desconhecido"
+if (-not $NoGui) {
+    try {
+        Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, System.Xaml -ErrorAction Stop
+        $RenderTier = [System.Windows.Media.RenderCapability]::Tier -shr 16
+        $mts = [System.Windows.Media.RenderCapability]::MaxHardwareTextureSize
+        $MaxTextureSize = "$($mts.Width)x$($mts.Height)"
+
+        $wpfRefs = @(
+            ([System.Windows.Controls.Viewport3D].Assembly.Location),
+            ([System.Windows.Media.Media3D.MeshGeometry3D].Assembly.Location),
+            ([System.Windows.DependencyObject].Assembly.Location),
+            ([System.Xaml.XamlReader].Assembly.Location)
+        )
+
+        $gpuCsharp = @"
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+
+namespace KitBench
+{
+    public class Gpu3dResult
+    {
+        public bool Success;
+        public int RenderTier;
+        public int MaxFluidTriangles;
+        public int PeakTriangles;
+        public double AvgFpsAtPeak;
+        public double MinFrameTimeMs;
+        public string Notes;
+    }
+
+    public static class Gpu3dRunner
+    {
+        private static MeshGeometry3D BuildParametricMesh(int gridN)
+        {
+            MeshGeometry3D mesh = new MeshGeometry3D();
+            Point3DCollection pts = new Point3DCollection(gridN * gridN);
+            Vector3DCollection norms = new Vector3DCollection(gridN * gridN);
+            Int32Collection indices = new Int32Collection((gridN - 1) * (gridN - 1) * 6);
+
+            for (int j = 0; j < gridN; j++)
+            {
+                double v = (j / (double)(gridN - 1)) * Math.PI * 2.0;
+                for (int i = 0; i < gridN; i++)
+                {
+                    double u = (i / (double)(gridN - 1)) * Math.PI * 2.0;
+                    double r = 2.2 + 0.75 * Math.Cos(v * 3.0 + u);
+                    double x = r * Math.Cos(u);
+                    double y = 0.75 * Math.Sin(v * 3.0 + u);
+                    double z = r * Math.Sin(u);
+                    pts.Add(new Point3D(x, y, z));
+                    Vector3D n = new Vector3D(Math.Cos(u), Math.Sin(v), Math.Sin(u));
+                    n.Normalize();
+                    norms.Add(n);
+                }
+            }
+
+            for (int j = 0; j < gridN - 1; j++)
+            {
+                for (int i = 0; i < gridN - 1; i++)
+                {
+                    int i0 = j * gridN + i;
+                    int i1 = i0 + 1;
+                    int i2 = i0 + gridN;
+                    int i3 = i2 + 1;
+                    indices.Add(i0); indices.Add(i2); indices.Add(i1);
+                    indices.Add(i1); indices.Add(i2); indices.Add(i3);
+                }
+            }
+
+            mesh.Positions = pts;
+            mesh.Normals = norms;
+            mesh.TriangleIndices = indices;
+            mesh.Freeze();
+            return mesh;
+        }
+
+        public static Gpu3dResult RunViewportBench(int durationSeconds)
+        {
+            Gpu3dResult res = new Gpu3dResult();
+            res.RenderTier = RenderCapability.Tier >> 16;
+
+            Thread sta = new Thread(() =>
+            {
+                try
+                {
+                    int[] stepsGrid = new int[] { 91, 156, 236, 333, 425, 511 };
+                    int[] stepsTris = new int[stepsGrid.Length];
+                    for (int k = 0; k < stepsGrid.Length; k++)
+                    {
+                        stepsTris[k] = (stepsGrid[k] - 1) * (stepsGrid[k] - 1) * 2;
+                    }
+
+                    int stepIdx = 0;
+                    int peakTris = stepsTris[0];
+                    int maxFluidTris = 0;
+                    double avgFpsPeak = 0;
+                    double bestFrameMs = 9999.0;
+
+                    Window win = new Window();
+                    win.Title = "Kit Teste Maquinas - Estresse GPU 3D DirectX (fecha automaticamente)";
+                    win.Width = 780;
+                    win.Height = 500;
+                    win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                    win.Background = new SolidColorBrush(Color.FromRgb(15, 23, 42));
+
+                    Grid root = new Grid();
+                    Viewport3D vp = new Viewport3D();
+
+                    PerspectiveCamera cam = new PerspectiveCamera(new Point3D(0, 3.8, 6.2), new Vector3D(0, -0.55, -1.0), new Vector3D(0, 1, 0), 45);
+                    vp.Camera = cam;
+
+                    Model3DGroup grp = new Model3DGroup();
+                    grp.Children.Add(new AmbientLight(Color.FromRgb(45, 55, 75)));
+                    grp.Children.Add(new DirectionalLight(Colors.White, new Vector3D(-1, -1.2, -0.8)));
+                    grp.Children.Add(new DirectionalLight(Color.FromRgb(110, 190, 255), new Vector3D(1.0, 0.5, 0.8)));
+
+                    MaterialGroup mat = new MaterialGroup();
+                    mat.Children.Add(new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(37, 99, 235))));
+                    mat.Children.Add(new SpecularMaterial(Brushes.White, 60.0));
+
+                    GeometryModel3D model = new GeometryModel3D();
+                    model.Material = mat;
+                    model.BackMaterial = mat;
+                    model.Geometry = BuildParametricMesh(stepsGrid[0]);
+
+                    AxisAngleRotation3D rot = new AxisAngleRotation3D(new Vector3D(0, 1, 0.2), 0);
+                    model.Transform = new RotateTransform3D(rot);
+                    grp.Children.Add(model);
+
+                    ModelVisual3D mv = new ModelVisual3D();
+                    mv.Content = grp;
+                    vp.Children.Add(mv);
+
+                    TextBlock hud = new TextBlock();
+                    hud.Foreground = Brushes.White;
+                    hud.Background = new SolidColorBrush(Color.FromArgb(170, 15, 23, 42));
+                    hud.Padding = new Thickness(12, 8, 12, 8);
+                    hud.FontSize = 14;
+                    hud.FontWeight = FontWeights.SemiBold;
+                    hud.VerticalAlignment = VerticalAlignment.Top;
+                    hud.HorizontalAlignment = HorizontalAlignment.Left;
+                    hud.Margin = new Thickness(12);
+                    hud.Text = "Iniciando teste 3D DirectX...";
+
+                    root.Children.Add(vp);
+                    root.Children.Add(hud);
+                    win.Content = root;
+
+                    Stopwatch totalSw = Stopwatch.StartNew();
+                    Stopwatch stepSw = Stopwatch.StartNew();
+                    Stopwatch frameSw = Stopwatch.StartNew();
+                    int framesInStep = 0;
+
+                    EventHandler onRender = null;
+                    onRender = (s, e) =>
+                    {
+                        double fms = frameSw.Elapsed.TotalMilliseconds;
+                        frameSw.Restart();
+                        if (fms > 0.1 && fms < bestFrameMs) bestFrameMs = fms;
+
+                        framesInStep++;
+                        rot.Angle = (totalSw.Elapsed.TotalSeconds * 55.0) % 360.0;
+
+                        if (stepSw.Elapsed.TotalSeconds >= 2.0)
+                        {
+                            double fps = framesInStep / Math.Max(0.1, stepSw.Elapsed.TotalSeconds);
+                            int curTris = stepsTris[stepIdx];
+                            if (fps >= 28.0 && curTris > maxFluidTris) maxFluidTris = curTris;
+                            if (curTris >= peakTris)
+                            {
+                                peakTris = curTris;
+                                avgFpsPeak = fps;
+                            }
+
+                            if (fps >= 45.0 && stepIdx < stepsGrid.Length - 1)
+                            {
+                                stepIdx++;
+                                model.Geometry = BuildParametricMesh(stepsGrid[stepIdx]);
+                            }
+                            else if (fps < 20.0 && stepIdx > 0)
+                            {
+                                stepIdx--;
+                                model.Geometry = BuildParametricMesh(stepsGrid[stepIdx]);
+                            }
+
+                            double rem = Math.Max(0.0, durationSeconds - totalSw.Elapsed.TotalSeconds);
+                            hud.Text = string.Format(
+                                "GPU 3D DirectX (Tier {0}) | Triangulos: {1:N0} | FPS: {2:0.0} | Restante: {3:0}s",
+                                res.RenderTier, stepsTris[stepIdx], fps, rem);
+
+                            framesInStep = 0;
+                            stepSw.Restart();
+                        }
+                    };
+
+                    CompositionTarget.Rendering += onRender;
+
+                    DispatcherTimer closeTimer = new DispatcherTimer();
+                    closeTimer.Interval = TimeSpan.FromSeconds(durationSeconds);
+                    closeTimer.Tick += (s, e) =>
+                    {
+                        closeTimer.Stop();
+                        CompositionTarget.Rendering -= onRender;
+                        double fps = framesInStep / Math.Max(0.1, stepSw.Elapsed.TotalSeconds);
+                        int curTris = stepsTris[stepIdx];
+                        if (fps >= 28.0 && curTris > maxFluidTris) maxFluidTris = curTris;
+                        if (curTris >= peakTris)
+                        {
+                            peakTris = curTris;
+                            avgFpsPeak = fps;
+                        }
+                        win.Close();
+                    };
+
+                    win.Closed += (s, e) =>
+                    {
+                        CompositionTarget.Rendering -= onRender;
+                        Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                    };
+
+                    closeTimer.Start();
+                    win.Show();
+                    Dispatcher.Run();
+
+                    res.Success = true;
+                    res.MaxFluidTriangles = maxFluidTris;
+                    res.PeakTriangles = peakTris;
+                    res.AvgFpsAtPeak = Math.Round(avgFpsPeak, 1);
+                    res.MinFrameTimeMs = Math.Round(bestFrameMs < 9000.0 ? bestFrameMs : 16.7, 2);
+                    res.Notes = "Renderizacao 3D DirectX WPF concluida.";
+                }
+                catch (Exception ex)
+                {
+                    res.Success = false;
+                    res.Notes = "WPF 3D indisponivel: " + ex.Message;
+                }
+            });
+
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.IsBackground = true;
+            sta.Start();
+            if (!sta.Join((durationSeconds + 10) * 1000))
+            {
+                res.Success = false;
+                res.Notes = "Timeout na janela 3D DirectX.";
+            }
+            return res;
+        }
+    }
+}
+"@
+        Add-Type -TypeDefinition $gpuCsharp -ReferencedAssemblies $wpfRefs
+        $Gpu3dAvailable = $true
+        Write-Ok "Motor GPU 3D DirectX (WPF RenderTier $RenderTier, MaxTex $MaxTextureSize) pronto."
+    } catch {
+        Write-Warn "Modulo GPU 3D WPF nao carregou neste ambiente (seguindo sem janela 3D): $($_.Exception.Message)"
+    }
+} else {
+    Write-Info "Modo -NoGui ativo: teste de janela 3D sera pulado."
+}
+
+$IsAdmin = $false
+try {
+    $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch { }
+
+# =============================================================================
+# 2. PREPARACAO E OTIMIZACAO DA MAQUINA (LIMPEZA SEGURA + ALTO DESEMPENHO)
+# =============================================================================
+Write-Sec "2/8 - Preparando maquina (Limpeza segura + Modo Alto Desempenho)"
+
+$CleanupSummary = New-Object KitBench.CleanupSummary
+$CleanupStatusNote = "Pulada por parametro"
+if (-not $SemOtimizacao -and -not $SemLimpeza) {
+    Write-Info "Executando limpeza segura de temporarios, CrashDumps, WER e cache de navegadores..."
+    $winTempDir = Join-Path $env:SystemRoot "Temp"
+    $CleanupSummary = [KitBench.Runner]::RunSafeCleanup($env:TEMP, $env:LOCALAPPDATA, $winTempDir, $env:ProgramData)
+    Write-Ok ("Limpeza concluida: {0} arquivos removidos ({1} MB liberados) | {2} em uso pulados." -f `
+        $CleanupSummary.TotalFilesRemoved, $CleanupSummary.TotalMBFreed, $CleanupSummary.TotalSkipped)
+    foreach ($cat in $CleanupSummary.Categories) {
+        if ($cat.FilesRemoved -gt 0 -or $cat.SkippedLocked -gt 0) {
+            $catMb = [Math]::Round($cat.BytesFreed / 1MB, 1)
+            Write-Info ("   - {0}: {1} removidos ({2} MB), {3} pulados" -f $cat.Name, $cat.FilesRemoved, $catMb, $cat.SkippedLocked)
+        }
+    }
+    if (-not $IsAdmin) {
+        Write-Info "   (Dica: executar como Administrador libera tambem C:\Windows\Temp e caches de sistema.)"
+    }
+    $CleanupStatusNote = "Executada (Documentos, Downloads, Cookies, Senhas e Lixeira preservados)"
+} else {
+    Write-Info "Limpeza automatica pulada por parametro (-SemOtimizacao / -SemLimpeza)."
+}
+
+$PowerPlanAntes = "Nao verificado"
+$PowerPlanDepois = "Nao verificado"
+$PowerActionStatus = "Mantido plano atual"
+try {
+    $pwrOut = (& powercfg /getactivescheme 2>$null) -join " "
+    if ($pwrOut -match "\((.+)\)") { $PowerPlanAntes = $Matches[1].Trim() }
+} catch { }
+
+if (-not $SemOtimizacao -and -not $SemAltoDesempenho) {
+    $highPerfGuid = $null
+    $schemeActivated = $false
+    $overlayApplied = $false
+    $guidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+
+    try {
+        $listLines = @(& powercfg /list 2>$null)
+        foreach ($ln in $listLines) {
+            if ($ln -match "Alto desempenho|High performance|Desempenho M[aá]ximo|Ultimate Performance") {
+                if ($ln -match $guidPattern) {
+                    $highPerfGuid = $Matches[0]
+                    break
+                }
+            }
+        }
+
+        if ($highPerfGuid) {
+            $null = & powercfg /setactive $highPerfGuid 2>$null
+            if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
+        } else {
+            $stdHigh = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+            $null = & powercfg /setactive $stdHigh 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $schemeActivated = $true
+            } else {
+                $dupOut = (& powercfg /duplicatescheme $stdHigh 2>$null) -join " "
+                if ($dupOut -match $guidPattern) {
+                    $dupGuid = $Matches[0]
+                    $null = & powercfg /setactive $dupGuid 2>$null
+                    if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
+                }
+            }
+        }
+    } catch { }
+
+    $overlayApplied = [KitBench.Runner]::TrySetBestPerformanceOverlay()
+    try {
+        $null = & powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 2>$null
+        $null = & powercfg /setactive SCHEME_CURRENT 2>$null
+    } catch { }
+
+    try {
+        $pwrAfterOut = (& powercfg /getactivescheme 2>$null) -join " "
+        if ($pwrAfterOut -match "\((.+)\)") { $PowerPlanDepois = $Matches[1].Trim() }
+    } catch { $PowerPlanDepois = $PowerPlanAntes }
+
+    if ($schemeActivated) {
+        if ($PowerPlanAntes -eq $PowerPlanDepois) {
+            $PowerActionStatus = "Ja estava em '$PowerPlanDepois' (confirmado)"
+        } else {
+            $PowerActionStatus = "Alterado para '$PowerPlanDepois'"
+        }
+        if ($overlayApplied) { $PowerActionStatus += " + Overlay 'Melhor Desempenho'" }
+        Write-Ok "Plano de Energia : $PowerPlanAntes -> $PowerPlanDepois ($PowerActionStatus)"
+    } elseif ($overlayApplied) {
+        $PowerActionStatus = "Overlay 'Melhor Desempenho' (Windows 11) + CPU 100% AC aplicados"
+        Write-Ok "Plano de Energia : $PowerPlanDepois ($PowerActionStatus)"
+    } else {
+        $PowerActionStatus = "Nao foi possivel trocar o plano automaticamente (mantido '$PowerPlanDepois')"
+        Write-Warn $PowerActionStatus
+    }
+} else {
+    $PowerPlanDepois = $PowerPlanAntes
+    Write-Info "Troca automatica de energia pulada (-SemOtimizacao / -SemAltoDesempenho). Plano: $PowerPlanDepois"
+}
+
+$TempBench = Join-Path $env:TEMP ("KitTesteMaquinas_Bench_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory -Path $TempBench -Force | Out-Null
+$stressEngine = $null
+
+try {
+    # =========================================================================
+    # 3. INVENTARIO DE HARDWARE + PLANO DE ENERGIA
+    # =========================================================================
+    Write-Sec "3/8 - Coletando inventario completo de hardware"
+
+    $Hostname = $env:COMPUTERNAME
+    $Usuario  = $env:USERNAME
+    $DataHora = Get-Date
+    $DataStr  = $DataHora.ToString("dd/MM/yyyy HH:mm:ss")
+
+    $OsCaption = [System.Environment]::OSVersion.VersionString
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        if ($os.Caption) { $OsCaption = ($os.Caption.Trim() + " (Build " + $os.BuildNumber + ")") }
+    } catch { }
+
+    $PowerPlan = $PowerPlanDepois
+    $IsPowerSaver = ($PowerPlan -match "Economia|Power saver")
+
+    $CpuName = "Desconhecido"
+    $CpuCores = 0
+    $CpuThreads = [int]$env:NUMBER_OF_PROCESSORS
+    $CpuMaxMhz = 0
+    try {
+        $cpus = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop)
+        if ($cpus.Count -gt 0) {
+            $CpuName = ($cpus[0].Name -replace '\s+', ' ').Trim()
+            $CpuCores = ($cpus | Measure-Object -Property NumberOfCores -Sum).Sum
+            $CpuThreads = ($cpus | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+            $CpuMaxMhz = ($cpus | Measure-Object -Property MaxClockSpeed -Maximum).Maximum
+        }
+    } catch {
+        try {
+            $regCpu = Get-ItemProperty "HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0" -ErrorAction SilentlyContinue
+            if ($regCpu.ProcessorNameString) { $CpuName = ($regCpu.ProcessorNameString -replace '\s+', ' ').Trim() }
+            if ($regCpu.'~MHz') { $CpuMaxMhz = [int]$regCpu.'~MHz' }
+        } catch { }
+    }
+    if ($CpuCores -le 0) { $CpuCores = [Math]::Max(1, [int]($CpuThreads / 2)) }
+
+    $memStats = [KitBench.Runner]::GetMemoryBytes()
+    $RamTotalBytes = $memStats[0]
+    $RamAvailBytes = $memStats[1]
+    if ($RamTotalBytes -le 0) {
+        try {
+            $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+            $RamTotalBytes = [long]$cs.TotalPhysicalMemory
+        } catch { }
+    }
+    $RamTotalGB = [Math]::Round($RamTotalBytes / 1GB, 1)
+    $RamAvailGB = [Math]::Round($RamAvailBytes / 1GB, 1)
+
+    $RamDetails = "Detalhes de slots indisponiveis"
+    try {
+        $sticks = @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)
+        if ($sticks.Count -gt 0) {
+            $typeMap = @{ 20 = "DDR"; 21 = "DDR2"; 24 = "DDR3"; 26 = "DDR4"; 34 = "DDR5" }
+            $parts = @()
+            foreach ($st in $sticks) {
+                $gb = [Math]::Round($st.Capacity / 1GB, 0)
+                $spd = if ($st.ConfiguredClockSpeed) { $st.ConfiguredClockSpeed } else { $st.Speed }
+                $code = if ($st.SMBIOSMemoryType -and $st.SMBIOSMemoryType -ne 0) { [int]$st.SMBIOSMemoryType } else { [int]$st.MemoryType }
+                $tp = if ($typeMap.ContainsKey($code)) { $typeMap[$code] } else { "RAM" }
+                $parts += ("{0}GB {1} ({2} MHz)" -f $gb, $tp, $spd)
+            }
+            $RamDetails = "$($sticks.Count) modulo(s): " + ($parts -join " + ")
+        }
+    } catch { }
+
+    $DiskList = @()
+    try {
+        $phys = @(Get-PhysicalDisk -ErrorAction Stop)
+        foreach ($pd in $phys) {
+            $szGb = [Math]::Round($pd.Size / 1GB, 0)
+            $media = [string]$pd.MediaType
+            $bus   = [string]$pd.BusType
+            $tipoFmt = if ($bus -eq "NVMe") { "NVMe SSD" } elseif ($media -eq "SSD") { "SSD ($bus)" } elseif ($media -eq "HDD") { "HDD ($bus)" } else { "$media ($bus)" }
+            $DiskList += "$($pd.FriendlyName) - $szGb GB [$tipoFmt]"
+        }
+    } catch {
+        try {
+            $wmiDisks = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop)
+            foreach ($wd in $wmiDisks) {
+                $szGb = [Math]::Round($wd.Size / 1GB, 0)
+                $DiskList += "$($wd.Model) - $szGb GB [$($wd.InterfaceType)]"
+            }
+        } catch { }
+    }
+    if ($DiskList.Count -eq 0) { $DiskList = @("Informacao fisica do disco restrita pelo ambiente") }
+
+    $CDriveFreeGB = 0
+    $CDriveTotalGB = 0
+    try {
+        $cInfo = New-Object System.IO.DriveInfo("C")
+        $CDriveFreeGB  = [Math]::Round($cInfo.AvailableFreeSpace / 1GB, 1)
+        $CDriveTotalGB = [Math]::Round($cInfo.TotalSize / 1GB, 0)
+    } catch { }
+
+    # GPU + VRAM 64-bit
+    $GpuList = @()
+    $BestVramGB = 0.0
+    $HasDedicatedGpu = $false
+    $PrimaryGpuName = "Nao identificada"
+
+    $regVramMap = @{}
+    try {
+        $regKeys = Get-ChildItem "HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002b2e1031}\0*" -ErrorAction SilentlyContinue
+        foreach ($rk in $regKeys) {
+            $props = Get-ItemProperty $rk.PSPath -ErrorAction SilentlyContinue
+            if ($props.'DriverDesc' -and $props.'HardwareInformation.qwMemorySize') {
+                $desc = ([string]$props.'DriverDesc').Trim()
+                $qw = $props.'HardwareInformation.qwMemorySize'
+                if ($qw -is [byte[]]) {
+                    if ($qw.Length -ge 8) { $vBytes = [BitConverter]::ToUInt64($qw, 0) }
+                    elseif ($qw.Length -ge 4) { $vBytes = [BitConverter]::ToUInt32($qw, 0) }
+                    else { $vBytes = 0 }
+                } else { $vBytes = [uint64]$qw }
+                $regVramMap[$desc] = [Math]::Round($vBytes / 1GB, 1)
+            }
+        }
+    } catch { }
+
+    try {
+        $gpus = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop)
+        foreach ($g in $gpus) {
+            $gName = ([string]$g.Name).Trim()
+            if ([string]::IsNullOrEmpty($gName)) { continue }
+            $vramGb = 0.0
+            if ($regVramMap.ContainsKey($gName)) { $vramGb = $regVramMap[$gName] }
+            elseif ($g.AdapterRAM -and $g.AdapterRAM -gt 0) { $vramGb = [Math]::Round([uint64]$g.AdapterRAM / 1GB, 1) }
+
+            $isDed = ($gName -match "NVIDIA|GeForce|RTX|GTX|Quadro|Radeon RX|Radeon Pro|FirePro|Arc\(TM\)|Intel Arc")
+            if ($isDed) {
+                $HasDedicatedGpu = $true
+                if ($vramGb -gt $BestVramGB -or $PrimaryGpuName -eq "Nao identificada") {
+                    $BestVramGB = $vramGb
+                    $PrimaryGpuName = $gName
+                }
+            } elseif (-not $HasDedicatedGpu -and $PrimaryGpuName -eq "Nao identificada") {
+                $PrimaryGpuName = $gName
+                $BestVramGB = $vramGb
+            }
+            $tag = if ($isDed) { "Dedicada" } else { "Integrada" }
+            $GpuList += "$gName (~$vramGb GB VRAM, $tag)"
+        }
+    } catch { }
+    if ($GpuList.Count -eq 0 -and $regVramMap.Count -gt 0) {
+        foreach ($kv in $regVramMap.GetEnumerator()) {
+            $gName = [string]$kv.Key
+            $vramGb = [double]$kv.Value
+            $isDed = ($gName -match "NVIDIA|GeForce|RTX|GTX|Quadro|Radeon RX|Radeon Pro|FirePro|Arc\(TM\)|Intel Arc")
+            if ($isDed) {
+                $HasDedicatedGpu = $true
+                if ($vramGb -gt $BestVramGB -or $PrimaryGpuName -eq "Nao identificada") {
+                    $BestVramGB = $vramGb
+                    $PrimaryGpuName = $gName
+                }
+            } elseif (-not $HasDedicatedGpu -and $PrimaryGpuName -eq "Nao identificada") {
+                $PrimaryGpuName = $gName
+                $BestVramGB = $vramGb
+            }
+            $tag = if ($isDed) { "Dedicada" } else { "Integrada" }
+            $GpuList += "$gName (~$vramGb GB VRAM, $tag)"
+        }
+    }
+    $glProbe = [KitBench.FurGlRunner]::ProbeOpenGlInfo()
+    if ($glProbe.Success -and -not [string]::IsNullOrEmpty($glProbe.Renderer)) {
+        if ($PrimaryGpuName -eq "Nao identificada") {
+            $PrimaryGpuName = $glProbe.Renderer
+            $HasDedicatedGpu = ($PrimaryGpuName -match "NVIDIA|GeForce|RTX|GTX|Quadro|Radeon RX|Radeon Pro|FirePro|Arc\(TM\)|Intel Arc")
+            $GpuList = @("$($glProbe.Renderer) (OpenGL $($glProbe.GlVersion))")
+        } else {
+            $GpuList += "OpenGL: $($glProbe.Renderer) ($($glProbe.GlVersion))"
+        }
+    }
+    if ($GpuList.Count -eq 0) { $GpuList = @("GPU nao detectada via WMI/Registro/OpenGL") }
+
+    Write-Info "Maquina  : $Hostname ($Usuario) | $OsCaption"
+    Write-Info "Energia  : $PowerPlan"
+    if ($IsPowerSaver) { Write-Warn "Plano 'Economia de energia' ativo! Isso reduz severamente o desempenho real da maquina." }
+    Write-Info "CPU      : $CpuName ($CpuCores cores / $CpuThreads threads, max $CpuMaxMhz MHz)"
+    Write-Info "RAM      : $RamTotalGB GB total ($RamAvailGB GB livre agora) | $RamDetails"
+    Write-Info ("Disco(s) : " + ($DiskList -join " ; "))
+    Write-Info "Drive C: : $CDriveFreeGB GB livres de $CDriveTotalGB GB"
+    Write-Info ("GPU(s)   : " + ($GpuList -join " ; ") + " | WPF DirectX Tier: $RenderTier")
+
+    # =========================================================================
+    # 3. BATERIA PESADA POR SUBSISTEMA (CPU, RENDER 3D, IMAGEM 4K, CRIPTO, ERP, GPU)
+    # =========================================================================
+    Write-Sec "4/8 - Bateria pesada de CPU, Render 3D, Imagem 4K, Cripto, ERP e GPU"
+
+    $singleIter = if ($Quick) { 8 } else { 28 }
+    $multiUnits = if ($Quick) { [Math]::Max(32, $CpuThreads * 8) } else { [Math]::Max(96, $CpuThreads * 22) }
+
+    Write-Info "Testando CPU Single-Core (Crivo + FP64 + SHA-256 + Matriz 96x96)..."
+    $cpuSingle = [KitBench.Runner]::RunCpuSingle($singleIter)
+    Write-Ok "CPU Single-Core : $($cpuSingle.ElapsedSeconds.ToString('0.00')) s | Score: $($cpuSingle.Score)"
+
+    Write-Info "Testando CPU Multi-Core (2 passadas paralelas + Matriz 112x112)..."
+    $cpuMulti = [KitBench.Runner]::RunCpuMulti($multiUnits)
+    $scaleRatio = if ($cpuSingle.Score -gt 0) { [Math]::Round($cpuMulti.Score / $cpuSingle.Score, 2) } else { 1.0 }
+    Write-Ok "CPU Multi-Core  : Pass1 $($cpuMulti.Pass1Seconds)s | Pass2 $($cpuMulti.Pass2Seconds)s | Score: $($cpuMulti.Score) (Escala: ${scaleRatio}x)"
+
+    $rtW = if ($Quick) { 480 } else { 960 }
+    $rtH = if ($Quick) { 270 } else { 540 }
+    $rtP = if ($Quick) { 4 } else { 12 }
+    Write-Info "Renderizando cena Raytracing 3D em CPU (${rtW}x${rtH} x${rtP}, AA 2x2, 6 esferas reflexivas)..."
+    $rayRes = [KitBench.Runner]::RunRaytraceBench($rtW, $rtH, $rtP)
+    Write-Ok "Raytracing 3D   : $($rayRes.ElapsedSeconds) s | $($rayRes.MegaRaysPerSec) MRays/s | Score: $($rayRes.Score)"
+
+    $imW = if ($Quick) { 1920 } else { 3840 }
+    $imH = if ($Quick) { 1080 } else { 2160 }
+    $imP = if ($Quick) { 3 } else { 8 }
+    Write-Info "Aplicando Gaussian Blur 5x5 + Sobel em imagem ${imW}x${imH} (x${imP} passes)..."
+    $imgRes = [KitBench.Runner]::RunImageFilterBench($imW, $imH, $imP)
+    Write-Ok "Filtro Imagem 4K: $($imgRes.ElapsedSeconds) s | $($imgRes.MegaPixelsPerSec) MP/s | Score: $($imgRes.Score)"
+
+    $cryMb = if ($Quick) { 64 } else { 256 }
+    Write-Info "Testando Criptografia AES-256 + SHA-256 + GZip paralelo ($cryMb MB)..."
+    $cryRes = [KitBench.Runner]::RunCryptoCompressBench($cryMb)
+    Write-Ok "Cripto & GZip   : AES-256 $($cryRes.AesMBs) MB/s | SHA-256 $($cryRes.Sha256MBs) MB/s | GZip $($cryRes.GzipMBs) MB/s"
+
+    $erpN = if ($Quick) { 600000 } else { 2500000 }
+    Write-Info "Testando Ordenacao + Regex + Agregacao ERP ($erpN registros)..."
+    $erpRes = [KitBench.Runner]::RunErpSortRegexBench($erpN)
+    Write-Ok "ERP Sort/Regex  : $($erpRes.ElapsedSeconds) s | Score: $($erpRes.Score)"
+
+    $gpu3dRes = $null
+    if ($Gpu3dAvailable) {
+        $gpuSec = if ($Quick) { 5 } else { 12 }
+        Write-Info "Executando estresse GPU 3D DirectX adaptativo (${gpuSec}s — janela fecha sozinha)..."
+        $gpu3dRes = [KitBench.Gpu3dRunner]::RunViewportBench($gpuSec)
+        if ($gpu3dRes.Success) {
+            Write-Ok "GPU 3D DirectX  : Max fluido $($gpu3dRes.MaxFluidTriangles) tris | Pico $($gpu3dRes.PeakTriangles) tris @ $($gpu3dRes.AvgFpsAtPeak) FPS"
+        } else {
+            Write-Warn "GPU 3D DirectX  : $($gpu3dRes.Notes)"
+        }
+    } else {
+        $gpu3dRes = [PSCustomObject]@{ Success = $false; RenderTier = $RenderTier; MaxFluidTriangles = 0; PeakTriangles = 0; AvgFpsAtPeak = 0; MinFrameTimeMs = 0; Notes = "Nao executado (-NoGui ou WPF indisponivel)" }
+    }
+
+    # FurBench OpenGL (Estilo FurMark)
+    $furRes = New-Object KitBench.FurGlResult
+    if (-not $NoGui -and $glProbe.Success -and $glProbe.HasShaders) {
+        $furW = if ($Quick) { 960 } else { 1280 }
+        $furH = if ($Quick) { 540 } else { 720 }
+        $furSec = if ($Quick) { 7 } else { 22 }
+        Write-Info "Executando FurBench OpenGL (Estilo FurMark ${furW}x${furH} por ${furSec}s — fecha sozinho)..."
+        $furRes = [KitBench.FurGlRunner]::RunFurBenchmark($furW, $furH, $furSec)
+        if ($furRes.Success) {
+            Write-Ok ("FurBench OpenGL : {0} | Score: {1} pts | Media: {2} FPS (Min: {3}, 1% Low: {4}) | Max Nv: {5}/10 | Reducoes: {6}" -f `
+                $furRes.Renderer, $furRes.FurScore, $furRes.AvgFps, $furRes.MinFps, $furRes.P1LowFps, $furRes.MaxLevel, $furRes.Reductions)
+        } else {
+            Write-Warn "FurBench OpenGL : $($furRes.Notes)"
+        }
+    } else {
+        $furRes.Notes = if ($NoGui) { "Nao executado (-NoGui)" } else { "OpenGL Shaders indisponivel ($($glProbe.Notes))" }
+        Write-Info "FurBench OpenGL : $($furRes.Notes)"
+    }
+
+    # Deteccao opcional do FurMark oficial em ferramentas\FurMark\
+    $officialFurStatus = "Nao instalado (coberto pelo FurBench OpenGL embutido)"
+    $furExeCandidates = @(
+        (Join-Path $KitRoot "ferramentas\FurMark\furmark.exe"),
+        (Join-Path $KitRoot "ferramentas\FurMark\FurMark.exe")
+    )
+    $foundFurExe = $furExeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($foundFurExe -and -not $NoGui -and -not $Quick) {
+        try {
+            Write-Info "FurMark oficial detectado em '$foundFurExe'! Rodando benchmark 20s..."
+            $pFur = Start-Process -FilePath $foundFurExe -ArgumentList "--demo furmark-gl --width 1280 --height 720 --max-time 20000 --benchmark --no-score-box" -PassThru
+            if ($pFur.WaitForExit(35000)) {
+                $officialFurStatus = "Executado com sucesso (codigo $($pFur.ExitCode))"
+                Write-Ok "FurMark Oficial : $officialFurStatus"
+            } else {
+                try { $pFur.Kill() } catch { }
+                $officialFurStatus = "Timeout apos 35s (encerrado por seguranca)"
+                Write-Warn "FurMark Oficial : $officialFurStatus"
+            }
+        } catch {
+            $officialFurStatus = "Falha ao executar: $($_.Exception.Message)"
+            Write-Warn "FurMark Oficial : $officialFurStatus"
+        }
+    } elseif ($foundFurExe) {
+        $officialFurStatus = "Detectado em '$foundFurExe' (pulado em -Quick/-NoGui)"
+    }
+
+    # =========================================================================
+    # 4. RAM (BANDA + LATENCIA) E DISCO INTERNO (SEQ, QD1, QD8, MISTO DB, BURST)
+    # =========================================================================
+    Write-Sec "5/8 - Testando RAM (Banda e Latencia ns) e Disco Interno ($env:TEMP)"
+
+    $availMb = [int]($RamAvailBytes / 1MB)
+    $ramTestMb = if ($Quick) { 256 } else { [Math]::Min(1024, [Math]::Max(256, [int]($availMb * 0.35))) }
+    $ramTestMb = [int]([Math]::Floor($ramTestMb / 2) * 2)
+    $latSteps  = if ($Quick) { 3000000 } else { 15000000 }
+
+    Write-Info "Medindo banda da RAM ($ramTestMb MB) + latencia aleatoria DRAM ($latSteps saltos em 64 MB)..."
+    $ramRes = [KitBench.Runner]::RunRamBench($ramTestMb, $latSteps)
+    Write-Ok "RAM Banda/Lat   : Copy $($ramRes.CopyGBs) GB/s (R:$($ramRes.ReadGBs) / W:$($ramRes.WriteGBs)) | Latencia: $($ramRes.LatencyNs) ns"
+
+    $seqMb      = if ($Quick) { 256 } else { 1024 }
+    $randSec    = if ($Quick) { 2 } else { 4 }
+    $smallCount = if ($Quick) { 500 } else { 2500 }
+    Write-Info "Testando Disco C: Seq ${seqMb} MB, Random 4K QD1, Multi-Thread QD8, Misto 70/30 DB e $smallCount arqs pequenos..."
+    $diskRes = [KitBench.Runner]::RunDiskBench($TempBench, $seqMb, $randSec, $smallCount)
+
+    $cacheMode = if ($diskRes.UsedUnbuffered) { "Sem Cache (Win32 Direct)" } else { "WriteThrough (Fallback)" }
+    Write-Ok "Disco Seq ($cacheMode): Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s"
+    Write-Ok "Disco 4K QD1    : Read $($diskRes.RandReadIOPS) IOPS | Write $($diskRes.RandWriteIOPS) IOPS"
+    Write-Ok "Disco 4K QD8/DB : QD8 Read $($diskRes.RandReadQd8IOPS) IOPS | QD8 Write $($diskRes.RandWriteQd8IOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS"
+    Write-Ok "Arqs Pequenos   : $($diskRes.SmallFilesCount) arqs em $($diskRes.SmallFilesSeconds) s ($($diskRes.SmallFilesPerSec) arqs/s)"
+
+    $DiskSummaryType = "SSD SATA / Intermediario"
+    if ($DiskList -join " " -match "NVMe" -or $diskRes.SeqReadMBs -ge 1400) { $DiskSummaryType = "NVMe SSD" }
+    elseif ($diskRes.RandReadIOPS -lt 700 -or $diskRes.SeqReadMBs -lt 220) { $DiskSummaryType = "HDD Mecanico ou SSD muito lento" }
+    elseif ($diskRes.SeqReadMBs -ge 350 -and $diskRes.RandReadIOPS -ge 3000) { $DiskSummaryType = "SSD SATA / Bom" }
+
+    # =========================================================================
+    # 5. CARGAS REAIS COM OS ARQUIVOS DO KIT
+    # =========================================================================
+    Write-Sec "6/8 - Processando cargas reais com os arquivos do kit"
+
+    $csvFile   = Join-Path $ArqDir "01_planilhas_e_dados\dados_vendas_2M_linhas.csv"
+    $jsonlFile = Join-Path $ArqDir "04_dev_banco_e_compactacao\dataset_logs_json_250MB.jsonl"
+    $zipFile   = Join-Path $ArqDir "04_dev_banco_e_compactacao\projeto_dev_15000_arquivos.zip"
+    $videoFile = Join-Path $ArqDir "02_design_imagem_e_video\video_4k_60fps_alto_bitrate.mp4"
+    $tifFile   = Join-Path $ArqDir "02_design_imagem_e_video\imagem_ultra_alta_res_12000x8000.tif"
+
+    $hasKitFiles = (Test-Path $csvFile) -or (Test-Path $jsonlFile) -or (Test-Path $zipFile) -or (Test-Path $videoFile) -or (Test-Path $tifFile)
+    $kitBench = $null
+    if ($hasKitFiles) {
+        Write-Info "Lendo/agregando CSV 2M, JSONL 260MB, ZIP 15k arquivos e Streaming+SHA256 4K/TIFF..."
+        $kitBench = [KitBench.Runner]::RunKitFilesBench($csvFile, $jsonlFile, $zipFile, $videoFile, $tifFile, $TempBench)
+        if ($kitBench.CsvLines -gt 0)   { Write-Ok "CSV 2M Linhas   : $($kitBench.CsvLines) linhas em $($kitBench.CsvSeconds) s ($($kitBench.CsvMBs) MB/s)" }
+        if ($kitBench.JsonlLines -gt 0) { Write-Ok "JSONL 260 MB    : $($kitBench.JsonlLines) linhas ($($kitBench.JsonlErrors500) HTTP 500) em $($kitBench.JsonlSeconds) s ($($kitBench.JsonlMBs) MB/s)" }
+        if ($kitBench.ZipEntries -gt 0) { Write-Ok "ZIP 15k Arqs    : $($kitBench.ZipEntries) arqs extraidos em $($kitBench.ZipExtractSeconds) s | Compressao 128MB: $($kitBench.ZipCompressMBs) MB/s" }
+        if ($kitBench.VideoSizeMB -gt 0){ Write-Ok "Video 4K + SHA  : $($kitBench.VideoSizeMB) MB em $($kitBench.VideoReadSeconds) s ($($kitBench.VideoReadMBs) MB/s)" }
+        if ($kitBench.TifSizeMB -gt 0)  { Write-Ok "TIFF 96MP + SHA : $($kitBench.TifSizeMB) MB em $($kitBench.TifReadSeconds) s ($($kitBench.TifReadMBs) MB/s)" }
+    } else {
+        Write-Warn "Pasta arquivos_pesados nao encontrada — pulando cargas reais do kit."
+        $kitBench = New-Object KitBench.KitFileBenchResult
+    }
+
+    # =========================================================================
+    # 6. ESTRESSE SUSTENTADO ADAPTATIVO NO TETO MAXIMO (COMPLETA OS ~5 MIN)
+    # =========================================================================
+    $elapsedSoFar = ((Get-Date) - $BenchStartTime).TotalSeconds
+    $targetTotalSec = $DuracaoMinutos * 60
+    $stressSeconds = if ($Quick) { 18 } else { [Math]::Max(30, [int]($targetTotalSec - $elapsedSoFar)) }
+
+    Write-Sec "7/8 - Estresse Combinado Full-System (${stressSeconds}s) — CPU + GPU + RAM + Disco"
+    $useGpuInStress = (-not $NoGui -and $glProbe.Success -and $glProbe.HasShaders)
+    if ($useGpuInStress) {
+        Write-Info "Empurrando CPU + GPU OpenGL (Fur-Torus) + RAM + Disco juntos, com reducao automatica se engasgar."
+    } else {
+        Write-Info "Empurrando CPU + RAM + Disco juntos, com reducao automatica se detectar engasgos/RAM/disco."
+    }
+    Write-Info "----------------------------------------------------------------------------------------------------"
+
+    $stressEngine = New-Object KitBench.AdaptiveStressEngine
+    $stressEngine.Start($TempBench, $RamTotalBytes, $useGpuInStress)
+
+    $stressSw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($stressSw.Elapsed.TotalSeconds -lt $stressSeconds) {
+        $stepSleep = [Math]::Min(3000, [Math]::Max(300, [int](($stressSeconds - $stressSw.Elapsed.TotalSeconds) * 1000)))
+        Start-Sleep -Milliseconds $stepSleep
+        $secNow = $stressSw.Elapsed.TotalSeconds
+        $smp = $stressEngine.CollectSample($secNow)
+        $rem = [Math]::Max(0, [int]($stressSeconds - $secNow))
+
+        $gpuTxt = if ($useGpuInStress -and $smp.GpuFps -gt 0) { " | GPU: {0,4} FPS (Nv{1})" -f $smp.GpuFps.ToString('0.0'), $smp.GpuLevel } else { "" }
+        $lineTxt = ("  [{0,3}s | resta {1,3}s] Carga: {2,3}% | CPU: {3,5}% | RAM: {4,4}%{5} | Ops/s: {6,6} ({7,5}%) | Jitter: {8,4}ms | Disco: {9,4}ms" -f `
+            [int]$smp.ElapsedSec, $rem, $smp.LoadPct, $smp.CpuPct.ToString('0.0'), $smp.RamPct.ToString('0.0'), $gpuTxt, `
+            $smp.ThroughputOpsPerSec.ToString('0.0'), $smp.NormThroughputPct.ToString('0.0'), `
+            $smp.MaxJitterMs.ToString('0.0'), $smp.DiskOpMs.ToString('0.0'))
+
+        if ($smp.ActionNote -match "REDUCAO") {
+            Write-Host ($lineTxt + "  << " + $smp.ActionNote) -ForegroundColor Yellow
+        } elseif ($smp.ActionNote -match "SUBIDA") {
+            Write-Host ($lineTxt + "  >> " + $smp.ActionNote) -ForegroundColor Green
+        } else {
+            Write-Host $lineTxt -ForegroundColor Gray
+        }
+    }
+    $stressSw.Stop()
+    $stressSum = $stressEngine.Finish()
+    $stressEngine = $null
+
+    Write-Ok ("Teto Sustentavel Medio: {0}% (Min: {1}%) | Reducoes: {2} | Subidas: {3} | Estab. Termica: {4}% | Pior Jitter: {5}ms" -f `
+        $stressSum.AvgLoadPct, $stressSum.MinLoadPct, $stressSum.ReductionsCount, $stressSum.RecoveriesCount, $stressSum.ThermalStabilityPct, $stressSum.WorstJitterMs)
+
+    # =========================================================================
+    # 7. VEREDITO, GRAFICOS SVG, RELATORIO HTML (ABRE NO NAVEGADOR) E CSV
+    # =========================================================================
+    Write-Sec "8/8 - Calculando veredito final e abrindo relatorio HTML"
+
+    $TotalDurSec = [Math]::Round(((Get-Date) - $BenchStartTime).TotalSeconds, 1)
+
+    $normCpuSingle = [Math]::Min(100, [Math]::Round(($cpuSingle.Score / 1800.0) * 100.0, 0))
+    $normCpuMulti  = [Math]::Min(100, [Math]::Round(($cpuMulti.Score / 10000.0) * 100.0, 0))
+    $normRam       = [Math]::Min(100, [Math]::Round((($RamTotalGB / 32.0) * 55.0) + (($ramRes.CopyGBs / 35.0) * 45.0), 0))
+    $normDisk      = [Math]::Min(100, [Math]::Round((([Math]::Min($diskRes.SeqReadMBs, 3000) / 3000.0) * 40.0) + (([Math]::Min($diskRes.RandReadQd8IOPS, 60000) / 60000.0) * 60.0), 0))
+    $normSust      = [Math]::Min(100, [Math]::Round(($stressSum.AvgLoadPct * 0.65) + ($stressSum.ThermalStabilityPct * 0.35), 0))
+    $ScoreGeral    = [Math]::Round(($normCpuSingle * 0.20) + ($normCpuMulti * 0.20) + ($normRam * 0.20) + ($normDisk * 0.20) + ($normSust * 0.20), 0)
+
+    $IsHddSlow = ($diskRes.RandReadIOPS -lt 700 -or $diskRes.SeqReadMBs -lt 220)
+
+    function Avaliar-Perfil($nome, $problemasCriticos, $ressalvas, $okMsg) {
+        if ($problemasCriticos.Count -gt 0) {
+            return [PSCustomObject]@{ Perfil = $nome; Status = "REPROVADA"; Cor = "#DC2626"; Motivo = ($problemasCriticos -join " | ") }
+        } elseif ($ressalvas.Count -gt 0) {
+            return [PSCustomObject]@{ Perfil = $nome; Status = "COM RESSALVAS"; Cor = "#D97706"; Motivo = ($ressalvas -join " | ") }
+        } else {
+            return [PSCustomObject]@{ Perfil = $nome; Status = "APROVADA"; Cor = "#16A34A"; Motivo = $okMsg }
+        }
+    }
+
+    # Perfil 1: Planilhas e Dados
+    $crit1 = @(); $res1 = @()
+    if ($RamTotalGB -lt 7.5) { $crit1 += "RAM muito baixa ($RamTotalGB GB) para Excel pesado e Power BI" }
+    elseif ($RamTotalGB -lt 15.0) { $res1 += "RAM de $RamTotalGB GB pode apertar com Power BI + planilhas grandes juntos" }
+    if ($IsHddSlow) { $crit1 += "Disco muito lento ($($diskRes.RandReadIOPS) IOPS) trava carga de CSVs e cache" }
+    if ($cpuSingle.Score -lt 650) { $crit1 += "CPU Single-Core fraca ($($cpuSingle.Score)) deixa recalculo lento" }
+    elseif ($cpuSingle.Score -lt 1050) { $res1 += "CPU Single-Core mediana ($($cpuSingle.Score)): recalculos >200k linhas levam alguns segundos" }
+    if ($stressSum.AvgLoadPct -lt 65) { $res1 += "Sob estresse sustentado o sistema recuou carga para $($stressSum.AvgLoadPct)%" }
+    $p1 = Avaliar-Perfil "Planilhas e Dados (Excel, CSV, Power BI)" $crit1 $res1 "Aguenta planilhas de 250k+ linhas e bases grandes com folga."
+
+    # Perfil 2: Design, Imagem e Video
+    $crit2 = @(); $res2 = @()
+    if ($RamTotalGB -lt 7.5) { $crit2 += "RAM insuficiente ($RamTotalGB GB) para Photoshop 96MP e timeline 4K" }
+    elseif ($RamTotalGB -lt 15.0) { $res2 += "RAM de $RamTotalGB GB limita camadas pesadas e edicao 4K simultanea (ideal 32 GB)" }
+    if ($IsHddSlow) { $crit2 += "Disco lento ($($diskRes.SeqReadMBs) MB/s) causa engasgos graves em video 4K e scratch disk" }
+    elseif ($diskRes.SeqReadMBs -lt 450) { $res2 += "Leitura sequencial ($($diskRes.SeqReadMBs) MB/s) justa para 4K de alto bitrate" }
+    if ($PrimaryGpuName -eq "Nao identificada") { $res2 += "GPU nao detectada via WMI/Registro: confirme se ha GPU dedicada para 4K/efeitos" }
+    elseif (-not $HasDedicatedGpu) { $res2 += "Sem GPU dedicada ($PrimaryGpuName): exportacao 4K e filtros GPU serao bem mais lentos" }
+    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res2 += "VRAM limitada (~$BestVramGB GB) para efeitos 4K pesados" }
+    if ($furRes.Success -and $furRes.FurScore -lt 350) { $res2 += "GPU OpenGL modesta ($($furRes.FurScore) pts FurBench): edicao 4K com efeitos pesados pode engasgar" }
+    if ($imgRes.MegaPixelsPerSec -lt 25) { $res2 += "Filtros de imagem em CPU modestos ($($imgRes.MegaPixelsPerSec) MP/s)" }
+    if ($cpuMulti.Score -lt 2500) { $crit2 += "CPU Multi-Core baixa ($($cpuMulti.Score)) para renderizacao de video e PDFs pesados" }
+    $p2 = Avaliar-Perfil "Design, Imagem e Video (Photoshop, PDF, 4K)" $crit2 $res2 "Excelente folego para imagens 96MP, filtros, PDFs e edicao 4K."
+
+    # Perfil 3: 3D, Arquitetura e CAD
+    $crit3 = @(); $res3 = @()
+    if ($PrimaryGpuName -eq "Nao identificada") { $res3 += "GPU nao detectada via WMI/Registro/OpenGL: confirme manualmente se ha placa dedicada para 3D/CAD" }
+    elseif (-not $HasDedicatedGpu) { $crit3 += "Sem GPU dedicada ($PrimaryGpuName): viewports 3D/Revit/Blender vao sofrer" }
+    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res3 += "VRAM de ~$BestVramGB GB e apertada para cenas 3D grandes (ideal >= 6 GB)" }
+    if ($furRes.Success -and ($furRes.MaxLevel -le 3 -or $furRes.FurScore -lt 450)) {
+        $res3 += "Desempenho de shader GPU modesto ($($furRes.AvgFps) FPS medio no nivel $($furRes.MaxLevel)/10 do FurBench)"
+    }
+    if ($gpu3dRes.Success -and $gpu3dRes.MaxFluidTriangles -gt 0 -and $gpu3dRes.MaxFluidTriangles -lt 100000) {
+        $res3 += "Viewport 3D DirectX ficou fluida apenas ate $($gpu3dRes.MaxFluidTriangles) triangulos"
+    }
+    if ($RamTotalGB -lt 7.5) { $crit3 += "RAM de $RamTotalGB GB insuficiente para modelos 3D e plantas pesadas" }
+    elseif ($RamTotalGB -lt 15.0) { $res3 += "RAM de $RamTotalGB GB aguenta CAD 2D, mas aperta em Revit/Blender pesados" }
+    if ($cpuSingle.Score -lt 950) { $res3 += "CPU Single-Core ($($cpuSingle.Score)) abaixo do ideal para fluidez de viewport CAD" }
+    if ($IsHddSlow) { $crit3 += "Disco lento atrasa abertura de bibliotecas, texturas e projetos CAD" }
+    if ($stressSum.ThermalStabilityPct -lt 78) { $res3 += "Estabilidade termica de $($stressSum.ThermalStabilityPct)% em carga continua pode reduzir FPS em renders longos" }
+    $p3 = Avaliar-Perfil "3D, Arquitetura e CAD (AutoCAD, Revit, Blender)" $crit3 $res3 "Pronta para modelagem 3D, plantas complexas e renderizacao."
+
+    # Perfil 4: Dev, Bancos de Dados e Compactacao
+    $crit4 = @(); $res4 = @()
+    if ($IsHddSlow -or $diskRes.SmallFilesPerSec -lt 120) { $crit4 += "I/O aleatorio/arquivos pequenos muito lento ($($diskRes.RandReadIOPS) IOPS, $($diskRes.SmallFilesPerSec) arqs/s): builds, git e bancos vao sofrer" }
+    elseif ($diskRes.RandReadIOPS -lt 4500 -or $diskRes.SmallFilesPerSec -lt 250) { $res4 += "I/O aleatorio ou rajada de arquivos pequenos moderado ($($diskRes.RandReadIOPS) IOPS, $($diskRes.SmallFilesPerSec) arqs/s)" }
+    if ($RamTotalGB -lt 7.5) { $crit4 += "RAM de $RamTotalGB GB nao comporta IDE + Docker/VM + Banco confortavelmente" }
+    elseif ($RamTotalGB -lt 15.0) { $res4 += "RAM de $RamTotalGB GB atende codigo e SQLite, mas aperta com VMs/Docker" }
+    if ($cpuMulti.Score -lt 2200) { $res4 += "CPU Multi-Core ($($cpuMulti.Score)) modesta para compilacoes paralelas" }
+    $p4 = Avaliar-Perfil "Dev, Bancos e Compactacao (VS Code, SQLite, ZIP)" $crit4 $res4 "Otima agilidade para compilacao, bancos de dados, logs e milhares de arquivos."
+
+    $Perfis = @($p1, $p2, $p3, $p4)
+    Write-Host "`n  --- VEREDITO FINAL (Score Geral: $ScoreGeral / 100 | Teto Sustentavel: $($stressSum.AvgLoadPct)%) ---" -ForegroundColor White
+    foreach ($pf in $Perfis) {
+        $fg = if ($pf.Status -eq "APROVADA") { "Green" } elseif ($pf.Status -eq "COM RESSALVAS") { "Yellow" } else { "Red" }
+        Write-Host ("  [{0,-13}] {1}" -f $pf.Status, $pf.Perfil) -ForegroundColor $fg
+        Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
+    }
+
+    # Determina pasta de saida gravavel
+    $OutDir = $ResDir
+    try {
+        if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+        $probe = Join-Path $OutDir ".write_probe"
+        [System.IO.File]::WriteAllText($probe, "ok")
+        Remove-Item $probe -Force
+    } catch {
+        $OutDir = Join-Path $env:USERPROFILE "Desktop\Resultados_Teste_Maquinas"
+        New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+        Write-Warn "Sem permissao para gravar em '$ResDir'. Salvando em '$OutDir'."
+    }
+
+    $Stamp = $DataHora.ToString("yyyyMMdd_HHmmss")
+    $HtmlPath = Join-Path $OutDir ("relatorio_{0}_{1}.html" -f $Hostname, $Stamp)
+    $CsvOutPath = Join-Path $OutDir "comparativo_maquinas.csv"
+
+    # Constroi graficos SVG offline com CultureInfo::InvariantCulture (ponto decimal obrigatorio!)
+    $svgW = 960.0; $svgH = 220.0; $padL = 44.0; $padR = 16.0; $padT = 16.0; $padB = 28.0
+    $plotW = $svgW - $padL - $padR; $plotH = $svgH - $padT - $padB
+    $samples = $stressSum.Samples
+    $nPts = $samples.Count
+    $maxElapsed = if ($nPts -gt 0 -and $samples[$nPts - 1].ElapsedSec -gt 0) { [double]$samples[$nPts - 1].ElapsedSec } else { 1.0 }
+
+    $ptsLoad = New-Object System.Collections.Generic.List[string]
+    $ptsThr  = New-Object System.Collections.Generic.List[string]
+    $ptsCpu  = New-Object System.Collections.Generic.List[string]
+    $ptsRam  = New-Object System.Collections.Generic.List[string]
+    $jitterDots = ""
+
+    for ($i = 0; $i -lt $nPts; $i++) {
+        $s = $samples[$i]
+        $x = $padL + (($s.ElapsedSec / $maxElapsed) * $plotW)
+        $yLoad = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.LoadPct)) / 100.0) * $plotH)
+        $yThr  = $padT + $plotH - (([Math]::Min(110.0, [Math]::Max(0.0, $s.NormThroughputPct)) / 110.0) * $plotH)
+        $yCpu  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.CpuPct)) / 100.0) * $plotH)
+        $yRam  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.RamPct)) / 100.0) * $plotH)
+
+        $xStr = Fmt-Inv $x 1
+        $ptsLoad.Add("$xStr,$(Fmt-Inv $yLoad 1)")
+        $ptsThr.Add("$xStr,$(Fmt-Inv $yThr 1)")
+        $ptsCpu.Add("$xStr,$(Fmt-Inv $yCpu 1)")
+        $ptsRam.Add("$xStr,$(Fmt-Inv $yRam 1)")
+
+        if ($s.MaxJitterMs -gt 140.0) {
+            $colDot = if ($s.MaxJitterMs -gt 300.0) { "#DC2626" } else { "#D97706" }
+            $jitterDots += "<circle cx='$xStr' cy='$(Fmt-Inv $yCpu 1)' r='4.5' fill='$colDot'><title>$(Fmt-Inv $s.ElapsedSec 0)s: Jitter $(Fmt-Inv $s.MaxJitterMs 0)ms</title></circle>"
+        }
+    }
+
+    $y85 = Fmt-Inv ($padT + $plotH - (0.85 * $plotH)) 1
+    $y50 = Fmt-Inv ($padT + $plotH - (0.50 * $plotH)) 1
+    $xEnd = Fmt-Inv ($svgW - $padR) 1
+    $yBot = Fmt-Inv ($padT + $plotH) 1
+
+    $svgChart1 = @"
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#CBD5E1" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="8" y="22" font-size="11" fill="#64748B">100%</text>
+  <text x="14" y="$y50" font-size="11" fill="#64748B">50%</text>
+  <text x="20" y="$yBot" font-size="11" fill="#64748B">0%</text>
+  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
+  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.5" points="$($ptsLoad -join ' ')"/>
+  <polyline fill="none" stroke="#16A34A" stroke-width="2" stroke-dasharray="5,3" points="$($ptsThr -join ' ')"/>
+</svg>
+"@
+
+    $svgChart2 = @"
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$y85" x2="$xEnd" y2="$y85" stroke="#EF4444" stroke-dasharray="5,4" stroke-width="1"/>
+  <text x="8" y="22" font-size="11" fill="#64748B">100%</text>
+  <text x="14" y="$y85" font-size="11" fill="#EF4444">85%</text>
+  <text x="20" y="$yBot" font-size="11" fill="#64748B">0%</text>
+  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
+  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#0EA5E9" stroke-width="2.2" points="$($ptsCpu -join ' ')"/>
+  <polyline fill="none" stroke="#9333EA" stroke-width="2.2" points="$($ptsRam -join ' ')"/>
+  $jitterDots
+</svg>
+"@
+
+    $perfisHtml = ""
+    foreach ($pf in $Perfis) {
+        $badgeBg = if ($pf.Status -eq "APROVADA") { "#DCFCE7" } elseif ($pf.Status -eq "COM RESSALVAS") { "#FEF3C7" } else { "#FEE2E2" }
+        $perfisHtml += @"
+        <tr>
+          <td><strong>$([System.Net.WebUtility]::HtmlEncode($pf.Perfil))</strong></td>
+          <td><span class="badge" style="background:$badgeBg;color:$($pf.Cor);">$($pf.Status)</span></td>
+          <td>$([System.Net.WebUtility]::HtmlEncode($pf.Motivo))</td>
+        </tr>
+"@
+    }
+
+    $eventsHtml = ""
+    foreach ($ev in $stressSum.Events) {
+        $eventsHtml += "<li>$([System.Net.WebUtility]::HtmlEncode($ev))</li>`n"
+    }
+    $bottlenecksHtml = ""
+    foreach ($bn in $stressSum.Bottlenecks) {
+        $bottlenecksHtml += "<li>$([System.Net.WebUtility]::HtmlEncode($bn))</li>`n"
+    }
+
+    $adaptBannerClass = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 95) { "alert-ok" } else { "alert-warn" }
+    $adaptBannerTitle = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 95) {
+        "Maquina segurou 100% do estresse continuo sem recuar a carga!"
+    } else {
+        "Motor adaptativo reduziu a carga $($stressSum.ReductionsCount) vez(es) para manter a maquina no teto sustentavel ($($stressSum.AvgLoadPct)% medio, minimo $($stressSum.MinLoadPct)%)."
+    }
+
+    $pwrAlertHtml = if ($IsPowerSaver) {
+        "<div class='alert-warn'><strong>Atencao ao Plano de Energia:</strong> A maquina estava no modo <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlan))</strong>, o que capa o desempenho do processador. Troque para Equilibrado ou Alto Desempenho e reteste.</div>"
+    } else { "" }
+
+    $gpu3dSummaryTxt = if ($gpu3dRes.Success) {
+        "Max fluido $($gpu3dRes.MaxFluidTriangles) tris | Pico $($gpu3dRes.PeakTriangles) tris @ $($gpu3dRes.AvgFpsAtPeak) FPS (Frame min $($gpu3dRes.MinFrameTimeMs) ms)"
+    } else {
+        $gpu3dRes.Notes
+    }
+
+    $svgChart3 = ""
+    $furHtml = ""
+    if ($furRes.Success) {
+        $furSmps = $furRes.Samples
+        $fnPts = $furSmps.Count
+        if ($fnPts -ge 1) {
+            $fMaxSec = [Math]::Max(1.0, [double]$furSmps[$fnPts - 1].ElapsedSec)
+            $fMaxFps = 60.0
+            foreach ($fs in $furSmps) { if ($fs.Fps -gt $fMaxFps) { $fMaxFps = [double]$fs.Fps } }
+            $fMaxFps = [Math]::Ceiling($fMaxFps / 10.0) * 10.0
+            $ptsFurFps = New-Object System.Collections.Generic.List[string]
+            $ptsFurLvl = New-Object System.Collections.Generic.List[string]
+            for ($i = 0; $i -lt $fnPts; $i++) {
+                $fs = $furSmps[$i]
+                $fx = $padL + (($fs.ElapsedSec / $fMaxSec) * $plotW)
+                $fyFps = $padT + $plotH - (($fs.Fps / $fMaxFps) * $plotH)
+                $fyLvl = $padT + $plotH - (($fs.ShaderLevel / 10.0) * $plotH)
+                $fxStr = Fmt-Inv $fx 1
+                $ptsFurFps.Add("$fxStr,$(Fmt-Inv $fyFps 1)")
+                $ptsFurLvl.Add("$fxStr,$(Fmt-Inv $fyLvl 1)")
+            }
+            $svgChart3 = @"
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#CBD5E1" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="4" y="22" font-size="11" fill="#64748B">$(Fmt-Inv $fMaxFps 0) FPS</text>
+  <text x="6" y="$y50" font-size="11" fill="#64748B">$(Fmt-Inv ($fMaxFps/2) 0)</text>
+  <text x="20" y="$yBot" font-size="11" fill="#64748B">0</text>
+  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
+  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $fMaxSec 0)s</text>
+  <polyline fill="none" stroke="#EA580C" stroke-width="2.5" points="$($ptsFurFps -join ' ')"/>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="5,3" points="$($ptsFurLvl -join ' ')"/>
+</svg>
+"@
+        }
+        $furHtml = @"
+  <div class="card">
+    <h2>FurBench OpenGL — Estresse GPU Estilo FurMark (Shader Fur-Torus 3D)</h2>
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#334155;">
+      <strong>Renderer OpenGL:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) (OpenGL $([System.Net.WebUtility]::HtmlEncode($furRes.GlVersion))) &nbsp;|&nbsp;
+      <strong>Score:</strong> $($furRes.FurScore) pts &nbsp;|&nbsp;
+      <strong>Media:</strong> $($furRes.AvgFps) FPS (Min: $($furRes.MinFps) | 1% Low: $($furRes.P1LowFps) | Max: $($furRes.MaxFps)) &nbsp;|&nbsp;
+      <strong>Shader Max:</strong> Nivel $($furRes.MaxLevel)/10 | <strong>Estab. Termica GPU:</strong> $($furRes.GpuThermalStabilityPct)% | <strong>Reducoes:</strong> $($furRes.Reductions)<br>
+      <strong>FurMark Oficial Opcional:</strong> $([System.Net.WebUtility]::HtmlEncode($officialFurStatus))
+    </p>
+    <div class="legend">
+      <span class="dot" style="background:#EA580C;"></span><strong>FPS OpenGL Real</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#2563EB;"></span><strong>Nivel Adaptativo do Shader (escala 1..10)</strong>
+    </div>
+    $svgChart3
+  </div>
+"@
+    }
+
+    $cleanupRowsHtml = ""
+    foreach ($cat in $CleanupSummary.Categories) {
+        $catMb = [Math]::Round($cat.BytesFreed / 1MB, 2)
+        $cleanupRowsHtml += "<tr><td>$([System.Net.WebUtility]::HtmlEncode($cat.Name))</td><td>$($cat.FilesRemoved)</td><td>$catMb MB</td><td>$($cat.SkippedLocked)</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($cleanupRowsHtml)) {
+        $cleanupRowsHtml = "<tr><td colspan='4'>Limpeza nao executada nesta rodada ($CleanupStatusNote).</td></tr>"
+    }
+
+    $kitHtml = ""
+    if ($hasKitFiles) {
+        $kitHtml = @"
+  <div class="card">
+    <h2>Cargas Reais com Arquivos do Kit (Origem: $([System.Net.WebUtility]::HtmlEncode($OrigemKit)))</h2>
+    <table>
+      <thead><tr><th>Arquivo / Tarefa</th><th>Volume Processado</th><th>Tempo</th><th>Velocidade</th></tr></thead>
+      <tbody>
+        <tr><td>CSV Vendas (Parse + Agregacao UF)</td><td>$($kitBench.CsvLines) linhas</td><td>$($kitBench.CsvSeconds) s</td><td>$($kitBench.CsvMBs) MB/s</td></tr>
+        <tr><td>JSONL Logs (Scan + Busca HTTP 500)</td><td>$($kitBench.JsonlLines) linhas ($($kitBench.JsonlErrors500) erros)</td><td>$($kitBench.JsonlSeconds) s</td><td>$($kitBench.JsonlMBs) MB/s</td></tr>
+        <tr><td>ZIP Projeto Dev (Extracao em C:)</td><td>$($kitBench.ZipEntries) arquivos</td><td>$($kitBench.ZipExtractSeconds) s (limpeza $($kitBench.ZipCleanSeconds) s)</td><td>Compressao 128MB: $($kitBench.ZipCompressMBs) MB/s</td></tr>
+        <tr><td>Video 4K 60fps (Streaming + SHA-256)</td><td>$($kitBench.VideoSizeMB) MB</td><td>$($kitBench.VideoReadSeconds) s</td><td>$($kitBench.VideoReadMBs) MB/s</td></tr>
+        <tr><td>Imagem TIFF 96MP (Streaming + SHA-256)</td><td>$($kitBench.TifSizeMB) MB</td><td>$($kitBench.TifReadSeconds) s</td><td>$($kitBench.TifReadMBs) MB/s</td></tr>
+      </tbody>
+    </table>
+  </div>
+"@
+    }
+
+    $htmlContent = @"
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Relatorio Completo - $Hostname</title>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #F1F5F9; color: #0F172A; margin: 0; padding: 24px; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .header { background: linear-gradient(135deg, #0F172A, #1E3A8A); color: #fff; padding: 24px 28px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .header h1 { margin: 0 0 6px 0; font-size: 24px; }
+  .header .sub { opacity: 0.88; font-size: 13px; line-height: 1.5; }
+  .kpi-row { display: flex; gap: 12px; }
+  .score-box { text-align: center; background: rgba(255,255,255,0.13); padding: 12px 18px; border-radius: 10px; min-width: 115px; }
+  .score-num { font-size: 32px; font-weight: 700; line-height: 1; }
+  .score-lbl { font-size: 11px; opacity: 0.9; margin-top: 5px; letter-spacing: .4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .card { background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 1px 4px rgba(15,23,42,0.08); margin-bottom: 18px; }
+  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #1E293B; border-bottom: 1px solid #E2E8F0; padding-bottom: 8px; }
+  .kv-title { font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: .5px; }
+  .kv-val { font-size: 15px; font-weight: 600; margin: 4px 0 2px 0; color: #0F172A; }
+  .kv-sub { font-size: 12px; color: #475569; }
+  .bar-wrap { background: #E2E8F0; border-radius: 6px; height: 9px; overflow: hidden; margin-top: 5px; }
+  .bar-fill { height: 100%; background: #2563EB; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+  th { background: #F8FAFC; color: #475569; font-weight: 600; font-size: 11.5px; text-transform: uppercase; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; display: inline-block; white-space: nowrap; }
+  .alert-warn { background: #FEF3C7; border-left: 4px solid #D97706; color: #92400E; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+  .alert-ok { background: #DCFCE7; border-left: 4px solid #16A34A; color: #166534; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+  .legend { font-size: 12px; color: #475569; margin: 6px 0 12px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 13px; color: #334155; line-height: 1.6; max-height: 220px; overflow-y: auto; }
+  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>Diagnostico Completo: $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <div class="sub">
+        Usuario: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao total: $TotalDurSec s<br>
+        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Plano de Energia: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
+      </div>
+    </div>
+    <div class="kpi-row">
+      <div class="score-box">
+        <div class="score-num">$ScoreGeral</div>
+        <div class="score-lbl">SCORE GERAL / 100</div>
+      </div>
+      <div class="score-box">
+        <div class="score-num">$($stressSum.AvgLoadPct)%</div>
+        <div class="score-lbl">TETO SUSTENTAVEL</div>
+      </div>
+      <div class="score-box">
+        <div class="score-num">$(if ($furRes.Success) { $furRes.FurScore } else { "-" })</div>
+        <div class="score-lbl">GPU FURBENCH PTS</div>
+      </div>
+    </div>
+  </div>
+
+  $pwrAlertHtml
+  <div class="$adaptBannerClass">
+    <strong>Estresse Adaptativo Sustentado ($($stressSum.DurationSec) s):</strong> $adaptBannerTitle
+    <ul style="margin:6px 0 0 18px;padding:0;">$bottlenecksHtml</ul>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="kv-title">Processador (CPU)</div>
+      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
+      <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Max: $CpuMaxMhz MHz</div>
+    </div>
+    <div class="card">
+      <div class="kv-title">Memoria RAM</div>
+      <div class="kv-val">$RamTotalGB GB ($RamAvailGB GB livre)</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails)) | Latencia: $($ramRes.LatencyNs) ns</div>
+    </div>
+    <div class="card">
+      <div class="kv-title">Armazenamento ($DiskSummaryType)</div>
+      <div class="kv-val">C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))</div>
+    </div>
+    <div class="card">
+      <div class="kv-title">Placa de Video (GPU)</div>
+      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($PrimaryGpuName))</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($GpuList -join " | "))) | DirectX Tier $RenderTier</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura + Energia)</h2>
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#334155;">
+      <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
+      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
+    </p>
+    <table>
+      <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
+      <tbody>$cleanupRowsHtml</tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Veredito por Area da Empresa ("Aguenta o tranco?")</h2>
+    <table>
+      <thead><tr><th>Area de Trabalho</th><th>Veredito</th><th>Analise Tecnica e Gargalos</th></tr></thead>
+      <tbody>$perfisHtml</tbody>
+    </table>
+  </div>
+
+  $furHtml
+
+  <div class="card">
+    <h2>Graficos do Estresse Adaptativo (Tempo Real — Malha Fechada)</h2>
+    <div class="legend">
+      <span class="dot" style="background:#2563EB;"></span><strong>Carga Alvo Adaptativa (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#16A34A;"></span><strong>Vazao / Throughput Normalizado (%)</strong> &nbsp;|&nbsp;
+      Estabilidade Termica: <strong>$($stressSum.ThermalStabilityPct)%</strong> | Pico Ops/s: <strong>$($stressSum.PeakOpsPerSec)</strong>
+    </div>
+    $svgChart1
+    <div class="legend" style="margin-top:14px;">
+      <span class="dot" style="background:#0EA5E9;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#9333EA;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
+      <span class="dot" style="background:#DC2626;"></span><strong>Engasgo / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
+    </div>
+    $svgChart2
+    <h3 style="font-size:13.5px;color:#334155;margin:14px 0 4px 0;">Log de Decisoes do Controlador Adaptativo</h3>
+    <ul class="log-list">$eventsHtml</ul>
+  </div>
+
+  <div class="card">
+    <h2>Bateria Detalhada de Benchmarks por Subsistema</h2>
+    <table>
+      <thead><tr><th>Subsistema / Teste</th><th>Resultado Principal</th><th>Detalhes Medidos</th><th>Indice</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>CPU Single-Core</strong></td>
+          <td><strong>$($cpuSingle.Score) pts</strong></td>
+          <td>Crivo + Trig + SHA-256 + Matriz 96x96 em $($cpuSingle.ElapsedSeconds.ToString('0.00')) s</td>
+          <td style="width:170px;">$(Fmt-Inv $normCpuSingle 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuSingle 0)%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>CPU Multi-Core</strong></td>
+          <td><strong>$($cpuMulti.Score) pts</strong></td>
+          <td>Pass1: $($cpuMulti.Pass1Seconds)s | Pass2: $($cpuMulti.Pass2Seconds)s | Escala: ${scaleRatio}x</td>
+          <td>$(Fmt-Inv $normCpuMulti 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuMulti 0)%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>Raytracing 3D (CPU)</strong></td>
+          <td><strong>$($rayRes.MegaRaysPerSec) MRays/s</strong></td>
+          <td>Cena $($rayRes.Width)x$($rayRes.Height) (AA 2x2) em $($rayRes.ElapsedSeconds) s | Score: $($rayRes.Score)</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>Filtro Imagem 4K</strong></td>
+          <td><strong>$($imgRes.MegaPixelsPerSec) MP/s</strong></td>
+          <td>Gaussian Blur 5x5 + Sobel em $($imgRes.Width)x$($imgRes.Height) ($($imgRes.ElapsedSeconds) s)</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>Criptografia &amp; GZip ($($cryRes.DataMB) MB)</strong></td>
+          <td><strong>AES $($cryRes.AesMBs) MB/s</strong></td>
+          <td>SHA-256: $($cryRes.Sha256MBs) MB/s | GZip: $($cryRes.GzipMBs) MB/s</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>ERP Sort + Regex</strong></td>
+          <td><strong>$($erpRes.Score) pts</strong></td>
+          <td>$($erpRes.ItemCount) registros ordenados/filtrados em $($erpRes.ElapsedSeconds) s</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>GPU OpenGL (Estilo FurMark)</strong></td>
+          <td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td>
+          <td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>GPU 3D DirectX (WPF)</strong></td>
+          <td><strong>$($gpu3dRes.MaxFluidTriangles) tris fluidos</strong></td>
+          <td>$([System.Net.WebUtility]::HtmlEncode($gpu3dSummaryTxt))</td>
+          <td>-</td>
+        </tr>
+        <tr>
+          <td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td>
+          <td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td>
+          <td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td>
+          <td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td>
+          <td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td>
+          <td>Modo: $cacheMode</td>
+          <td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td>
+          <td><strong>QD8 R $($diskRes.RandReadQd8IOPS) / W $($diskRes.RandWriteQd8IOPS) IOPS</strong></td>
+          <td>QD1 R $($diskRes.RandReadIOPS) / W $($diskRes.RandWriteIOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS</td>
+        </tr>
+        <tr>
+          <td><strong>Rajada Arquivos Pequenos</strong></td>
+          <td><strong>$($diskRes.SmallFilesPerSec) arqs/s</strong></td>
+          <td>$($diskRes.SmallFilesCount) arquivos em $($diskRes.SmallFilesSeconds) s</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  $kitHtml
+
+  <div class="footer">Gerado pelo Kit Portatil de Teste de Maquinas (Estresse Adaptativo) | Todos os testes de disco executados em %TEMP% (disco interno).</div>
+</div>
+</body>
+</html>
+"@
+
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    [System.IO.File]::WriteAllText($HtmlPath, $htmlContent, $utf8Bom)
+    Write-Ok "Relatorio HTML salvo: $HtmlPath"
+
+    $csvHeader = "Data_Hora;Maquina;Usuario;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes"
+
+    if (-not (Test-Path $CsvOutPath)) {
+        [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
+    } else {
+        $existingFirst = (Get-Content -Path $CsvOutPath -TotalCount 1 -Encoding UTF8)
+        if ($existingFirst -and ($existingFirst -ne $csvHeader)) {
+            $bakPath = Join-Path $OutDir ("comparativo_maquinas_v1_backup_{0}.csv" -f $Stamp)
+            Move-Item -Path $CsvOutPath -Destination $bakPath -Force
+            [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
+            Write-Warn "Comparativo CSV anterior movido para '$bakPath' devido a novas colunas."
+        }
+    }
+
+    $csvLine = @(
+        (Clean-CsvField $DataStr),
+        (Clean-CsvField $Hostname),
+        (Clean-CsvField $Usuario),
+        (Clean-CsvField $OsCaption),
+        (Clean-CsvField $PowerPlan),
+        (Clean-CsvField $CpuName),
+        "$CpuCores/$CpuThreads",
+        $RamTotalGB,
+        (Clean-CsvField $DiskSummaryType),
+        (Clean-CsvField $PrimaryGpuName),
+        $BestVramGB,
+        $TotalDurSec,
+        $ScoreGeral,
+        $stressSum.AvgLoadPct,
+        $stressSum.ReductionsCount,
+        $stressSum.ThermalStabilityPct,
+        $cpuSingle.Score,
+        $cpuMulti.Score,
+        $rayRes.MegaRaysPerSec,
+        $imgRes.MegaPixelsPerSec,
+        $cryRes.AesMBs,
+        $erpRes.Score,
+        $gpu3dRes.MaxFluidTriangles,
+        $gpu3dRes.AvgFpsAtPeak,
+        $ramRes.CopyGBs,
+        $ramRes.LatencyNs,
+        $diskRes.SeqReadMBs,
+        $diskRes.SeqWriteMBs,
+        $diskRes.RandReadIOPS,
+        $diskRes.RandWriteIOPS,
+        $diskRes.RandReadQd8IOPS,
+        $diskRes.MixedDbIOPS,
+        $diskRes.SmallFilesPerSec,
+        $kitBench.CsvSeconds,
+        $kitBench.JsonlSeconds,
+        $kitBench.ZipExtractSeconds,
+        $p1.Status,
+        $p2.Status,
+        $p3.Status,
+        $p4.Status,
+        $CleanupSummary.TotalMBFreed,
+        (Clean-CsvField $PowerActionStatus),
+        (Clean-CsvField $(if ($furRes.Success) { $furRes.Renderer } else { $glProbe.Renderer })),
+        $furRes.FurScore,
+        $furRes.AvgFps,
+        $furRes.MaxLevel,
+        $furRes.Reductions
+    ) -join ";"
+
+    [System.IO.File]::AppendAllText($CsvOutPath, $csvLine + "`r`n", $utf8Bom)
+    Write-Ok "Linha adicionada ao comparativo CSV: $CsvOutPath"
+
+    if (-not $NoBrowser) {
+        try {
+            Write-Info "Abrindo relatorio no navegador padrao..."
+            Start-Process $HtmlPath
+        } catch {
+            Write-Warn "Nao foi possivel abrir o navegador automaticamente. Abra manualmente: $HtmlPath"
+        }
+    }
+
+} finally {
+    if ($stressEngine -ne $null) {
+        try { $stressEngine.Stop() } catch { }
+        try { $stressEngine.Dispose() } catch { }
+    }
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        if (Test-Path $TempBench) {
+            try {
+                Remove-Item -Path $TempBench -Recurse -Force -ErrorAction Stop
+                break
+            } catch {
+                Start-Sleep -Milliseconds 350
+            }
+        }
+    }
+}
