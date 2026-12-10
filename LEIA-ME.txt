@@ -1,0 +1,158 @@
+================================================================================
+  FURYBENCH — GUIA OPERACIONAL DE HOMOLOGAÇÃO DE ESTAÇÕES DE TRABALHO
+================================================================================
+
+Suíte portátil e autocontida para validação corporativa de estações Windows
+em pendrive ou pasta de rede, submetendo cada máquina aos limites reais de uso:
+
+  1) BENCHMARK + ESTRESSE ADAPTATIVO DE ~5 MINUTOS (abre o HTML no navegador)
+  2) TESTE PRÁTICO NOS PROGRAMAS REAIS DA EMPRESA (Excel, Photoshop, AutoCAD...)
+
+
+--------------------------------------------------------------------------------
+PASSO 1: RODAR O BENCHMARK COMPLETO NA MÁQUINA (~5 MINUTOS)
+--------------------------------------------------------------------------------
+1. Copie a pasta inteira "kit-teste-maquinas" para o pendrive ou pasta de rede.
+2. Na máquina que você quer avaliar, dê dois cliques em:
+
+     RODAR_BENCHMARK.bat
+
+   (Não precisa instalar Python nem nenhum programa! E se você clicar com o
+    botão direito -> "Executar como administrador", ele limpa também C:\Windows\Temp.)
+
+3. O que ele faz durante os ~5 minutos:
+   - Preparação e Otimização Automática Antes do Teste:
+     * Limpeza Segura: apaga apenas arquivos descartáveis (%TEMP%, C:\Windows\Temp,
+       CrashDumps, relatórios WER e cache de Edge/Chrome + Windows Update livre).
+       NUNCA mexe em Documentos, Downloads, Desktop, Cookies, Senhas, Histórico ou Lixeira!
+     * Modo Alto Desempenho Automático: ativa o plano Alto Desempenho via powercfg
+       (e em máquinas Windows 11 Modern Standby aplica o slider "Melhor Desempenho"
+       + CPU em 100% na tomada, evitando duplicar planos repetidos).
+   - Inventário completo: CPU, RAM (total/slots/MHz), discos, GPU + VRAM real,
+     DirectX Tier e Plano de Energia ativo.
+   - Bateria Pesada de Subsistemas:
+     * CPU Single-Core e Multi-Core (Crivo, FP64, SHA-256 e Matrizes)
+     * Raytracing 3D em CPU (cena reflexiva com anti-aliasing)
+     * Processamento de Imagem 4K (Gaussian Blur 5x5 + Filtro Sobel)
+     * Criptografia AES-256 + SHA-256 + Compressão GZip em paralelo
+     * Ordenação + Regex + Agregação estilo ERP/ETL
+     * GPU 3D DirectX Adaptativo (janela WPF 3D que escala até 520 mil triângulos
+       conforme o FPS e fecha sozinha em ~12 segundos)
+     * FurBench OpenGL (Estilo FurMark Embutido): janela OpenGL 3D com shader GLSL
+       estilo rosquinha peluda, VSync desligado, escala adaptativa 1..10 e proteção
+       anti-TDR (mede Score, FPS médio/mín/máx/1% Low e estabilidade térmica GPU).
+       (Bônus: se você colocar o FurMark oficial portátil em "ferramentas\FurMark\",
+       o script também detecta e roda automaticamente!)
+     * RAM: largura de banda (Write/Read/Copy) + Latência Aleatória DRAM (ns)
+     * Disco Interno C: sem cache (Sequencial 1 GB, Random 4K QD1, Multi-Thread
+       QD8, Misto 70/30 Banco de Dados e rajada de 2.500 arquivos pequenos)
+   - Cargas Reais com os Arquivos do Kit:
+     * CSV 2M linhas, JSONL 260 MB (busca HTTP 500), ZIP 15k arquivos e
+       Streaming + SHA-256 do Vídeo 4K e da imagem TIFF 96 MP.
+   - MOTOR DE ESTRESSE COMBINADO FULL-SYSTEM (malha fechada até completar ~5 min):
+     * Empurra CPU + GPU OpenGL (Fur-Torus) + RAM + Disco ao mesmo tempo no máximo!
+     * Um watchdog monitora engasgos/jitter do Windows, uso de RAM (>84-88%),
+       latência do disco (>1200 ms), queda de FPS da GPU e throttling térmico.
+     * Se a máquina não der conta, o controlador REDUZ a carga automaticamente
+       e depois tenta subir de volta para achar o TETO SUSTENTÁVEL MÁXIMO dela!
+
+4. Onde ficam os resultados e o navegador:
+   - Assim que termina, o relatório HTML abre SOZINHO no navegador padrão com:
+     * Score Geral + Teto Sustentável Médio (%) + Pontuação GPU FurBench
+     * Gráficos da linha do tempo (FurBench OpenGL, Carga vs Vazão, CPU/RAM/Jitter)
+     * Log de decisões do controlador adaptativo e veredito por área da empresa
+   - Tudo fica salvo em "resultados\":
+     * relatorio_<MAQUINA>_<DATA>.html
+     * comparativo_maquinas.csv  (abre no Excel! Cada máquina ganha uma linha)
+
+   Opções avançadas (via PowerShell/CMD se quiser personalizar):
+     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -DuracaoMinutos 10
+     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -Quick
+     Flags extras: -SemLimpeza | -SemAltoDesempenho | -SemOtimizacao | -NoBrowser
+
+
+--------------------------------------------------------------------------------
+PASSO 2: TESTE PRÁTICO NOS PROGRAMAS DA EMPRESA (COM CHECKLIST)
+--------------------------------------------------------------------------------
+IMPORTANTE: Não abra os arquivos pesados direto do pendrive ou da rede, senão você
+estará testando a velocidade do USB/rede e não da máquina!
+
+1. Na máquina de teste, dê dois cliques em:
+
+     COPIAR_PARA_LOCAL.bat
+
+   Ele copia toda a pasta "arquivos_pesados" para "C:\TesteMaquinas_Local".
+   (No final dos testes, você pode apagar C:\TesteMaquinas_Local.)
+
+2. Agora abra os arquivos a partir de "C:\TesteMaquinas_Local" nos softwares reais:
+
+[01_planilhas_e_dados]
+  * planilha_financeira_pesada.xlsx (250 mil linhas, 1 milhão de fórmulas + VLOOKUP + SUMIFS)
+    - Teste: abrir no Excel, filtrar por "Matriz-SP" na aba Base_Lancamentos,
+      alterar um valor na linha 2 e apertar F9 (ou Ctrl+Alt+F9) para recalcular tudo.
+    - Referência boa: abre em < 15s, recálculo completo < 10s, filtro sem travar.
+
+  * dados_vendas_2M_linhas.csv (2 milhões de linhas, ~201 MB)
+    - Teste: importar no Power BI (Obter Dados -> CSV) ou abrir no Excel via Power Query,
+      fazer um agrupamento por "uf" e "categoria".
+    - Referência boa: carga no Power BI em < 25s; uso de RAM sobe sem estourar 90%.
+
+[02_design_imagem_e_video]
+  * imagem_ultra_alta_res_12000x8000.tif (96 Megapixels, ~275 MB)
+    - Teste: abrir no Photoshop/GIMP, aplicar um Gaussian Blur (raio 15) ou
+      Liquidify/Transform e dar zoom 100% -> Fit Screen girando a tela.
+    - Referência boa: filtro aplica em < 5-8s e pan/zoom ficam fluidos.
+
+  * arte_vetorial_complexa_100k_objetos.svg (100.000 vetores em 5 camadas)
+    - Teste: abrir no Illustrator, CorelDRAW ou navegador, dar Ctrl+A (selecionar tudo),
+      dar zoom e mover o grupo inteiro.
+    - Referência boa: seleção e arraste respondem sem congelar por mais de 2s.
+
+  * catalogo_pesado_50_paginas_alta_res.pdf (50 páginas em alta resolução)
+    - Teste: abrir no Adobe Acrobat / Chrome / Edge, ativar visualização contínua e
+      rolar rápido da página 1 até a 50.
+    - Referência boa: miniaturas e páginas renderizam quase instantâneo ao rolar.
+
+  * video_4k_60fps_alto_bitrate.mp4 (4K UHD 3840x2160 @ 60fps, 15s)
+    - Teste: jogar na timeline do Premiere / DaVinci Resolve / CapCut ou dar play no VLC;
+      arrastar a agulha (scrubbing) rapidamente de um lado ao outro e aplicar correção de cor.
+    - Referência boa: playback a 60fps sem queda de quadros (dropped frames) e scrub liso.
+
+[03_3d_arquitetura_e_cad]
+  * modelo_3d_alta_densidade_1_5M_triangulos.stl (1,5 milhão de triângulos)
+  * cena_arquitetura_complexa.obj (24 objetos, ~440 mil faces)
+    - Teste: importar no Blender, SketchUp, Rhino ou 3D Viewer; girar a câmera em
+      360 graus no modo Shaded/Solid e alternar para Wireframe.
+    - Referência boa: rotação contínua (> 20-30 FPS na viewport), sem travar o mouse.
+
+  * planta_industrial_pesada_200k_entidades.dxf (DXF R12 com 223 mil entidades em 8 layers)
+    - Teste: abrir no AutoCAD / BricsCAD / LibreCAD / Revit; fazer Zoom Extents,
+      Pan rápido, Ctrl+A (selecionar tudo) e desligar/ligar layers.
+    - Referência boa: Zoom/Pan sem "engasgos" de redesenho (REGEN) travando a tela.
+
+[04_dev_banco_e_compactacao]
+  * banco_erp_empresa.sqlite + consultas_teste.sql (2,56 milhões de registros)
+    - Teste: abrir no DBeaver, DB Browser for SQLite ou DataGrip e rodar as 4 consultas
+      do arquivo "consultas_teste.sql".
+    - Referência boa: Query 1 (JOIN 4 tabelas) em < 5s; Query 3 (LIKE full scan) em < 3s.
+
+  * projeto_dev_15000_arquivos.zip (15.000 arquivos pequenos + blobs)
+    - Teste: extrair para uma pasta local no C:, abrir a pasta extraída no VS Code e
+      fazer uma busca global (Ctrl+Shift+F) por "processarLote". Depois apagar a pasta.
+    - Referência boa: extração < 15s, busca no VS Code < 5s, exclusão da pasta < 10s.
+
+  * dataset_logs_json_250MB.jsonl (~260 MB de logs JSON)
+    - Teste: abrir no VS Code ou Notepad++ e buscar por `"status_code":500`.
+    - Referência boa: abre sem crashar o editor e retorna ocorrências em poucos segundos.
+
+
+--------------------------------------------------------------------------------
+DICA BÔNUS: FERRAMENTAS GRATUITAS PARA ESTRESSE EXTREMO (OPCIONAL)
+--------------------------------------------------------------------------------
+Se alguma máquina passar apertado no veredito ou você quiser testar GPU/CPU no limite
+por 10 minutos para ver se desliga ou superaquece:
+  - CPU Render  : Cinebench R23 / 2024 (gratuito na Microsoft Store)
+  - Disco       : CrystalDiskMark (versão Portable .zip)
+  - GPU / 3D    : Blender Benchmark (opendata.blender.org) ou FurMark
+  - Saúde Disco : CrystalDiskInfo (mostra se o SSD já está com vida útil gasta/erros SMART)
+================================================================================

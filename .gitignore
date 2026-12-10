@@ -1,0 +1,32 @@
+# Arquivos pesados gerados (>100 MB cada / 1,53 GB no total - incompatíveis com GitHub push direto)
+# Baixe o arquivo arquivos_pesados_v1.zip na aba Releases ou rode GERAR_ARQUIVOS_PESADOS.bat
+arquivos_pesados/**/*.xlsx
+arquivos_pesados/**/*.csv
+arquivos_pesados/**/*.tif
+arquivos_pesados/**/*.svg
+arquivos_pesados/**/*.pdf
+arquivos_pesados/**/*.mp4
+arquivos_pesados/**/*.stl
+arquivos_pesados/**/*.obj
+arquivos_pesados/**/*.dxf
+arquivos_pesados/**/*.sqlite
+arquivos_pesados/**/*.zip
+arquivos_pesados/**/*.jsonl
+!arquivos_pesados/04_dev_banco_e_compactacao/consultas_teste.sql
+
+# Relatórios gerados nas máquinas testadas
+resultados/*.html
+resultados/*.csv
+!resultados/.gitkeep
+
+# Pacote ZIP local de Releases e ferramentas externas opcionais
+release_assets/
+ferramentas/
+
+# Temporários Python/Windows
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+Thumbs.db
+Desktop.ini
