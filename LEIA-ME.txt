@@ -1,74 +1,39 @@
 ================================================================================
-  FURYBENCH — GUIA OPERACIONAL DE HOMOLOGAÇÃO DE ESTAÇÕES DE TRABALHO
+  FURYBENCH PRO v2.0 — GUIA OPERACIONAL DE HOMOLOGAÇÃO (NOTEBOOK & DESKTOP)
 ================================================================================
 
-Suíte portátil e autocontida para validação corporativa de estações Windows
-em pendrive ou pasta de rede, submetendo cada máquina aos limites reais de uso:
+Suíte portátil, dark-mode e autocontida para pendrive ou rede, com interface
+para escolher o tipo de estação (NOTEBOOK ou DESKTOP / WORKSTATION), o modo
+(USO CORPORATIVO com multi-abas ou MODO PESADO / EXTREMO), FurMark 2 portátil
+integrado e relatório HTML preto com nota de 0 a 100 e veredito do que aguenta:
 
-  1) BENCHMARK + ESTRESSE ADAPTATIVO DE ~5 MINUTOS (abre o HTML no navegador)
+  1) LAUNCHER + BENCHMARK AUTOMÁTICO (FURYBENCH.bat ou RODAR_BENCHMARK.bat)
   2) TESTE PRÁTICO NOS PROGRAMAS REAIS DA EMPRESA (Excel, Photoshop, AutoCAD...)
 
 
 --------------------------------------------------------------------------------
-PASSO 1: RODAR O BENCHMARK COMPLETO NA MÁQUINA (~5 MINUTOS)
+PASSO 1: PREPARAR E RODAR O FURYBENCH PRO NA MÁQUINA
 --------------------------------------------------------------------------------
-1. Copie a pasta inteira "kit-teste-maquinas" para o pendrive ou pasta de rede.
-2. Na máquina que você quer avaliar, dê dois cliques em:
+1. (Opcional p/ pendrive) Rode BAIXAR_FURMARK_PORTATIL.bat uma vez para baixar
+   o Geeks3D FurMark 2 oficial portátil (~34 MB) dentro de "ferramentas\FurMark\".
+2. Copie a pasta inteira para o pendrive ou pasta de rede.
+3. Na máquina que você quer avaliar, dê dois cliques em:
 
-     RODAR_BENCHMARK.bat
+     FURYBENCH.bat   (ou RODAR_BENCHMARK.bat)
 
-   (Não precisa instalar Python nem nenhum programa! E se você clicar com o
-    botão direito -> "Executar como administrador", ele limpa também C:\Windows\Temp.)
+   (Botão direito -> "Executar como administrador" limpa também C:\Windows\Temp.)
+4. No Launcher Dark Mode, escolha a aba NOTEBOOK ou DESKTOP e selecione:
+   - USO CORPORATIVO (~6 min): abre navegador isolado com 18 a 25 abas reais +
+     simula 24-32 abas SaaS/Excel/Teams 1080p/Docs + FurBench + FurMark 2 720p
+   - MODO PESADO / EXTREMO (12-15+ min): burn-in máximo (CPU 64x64, RAM até 74%,
+     Disco 2 GB QD8/DB, FurBench 1080p e FurMark 2 Oficial Full HD 1080p 60s)
+5. O relatório HTML 100% Dark Mode abre SOZINHO ao final em "resultados\", com
+   Nota 0-100 por uso corporativo e listas claras do que VAI e NÃO VAI aguentar.
 
-3. O que ele faz durante os ~5 minutos:
-   - Preparação e Otimização Automática Antes do Teste:
-     * Limpeza Segura: apaga apenas arquivos descartáveis (%TEMP%, C:\Windows\Temp,
-       CrashDumps, relatórios WER e cache de Edge/Chrome + Windows Update livre).
-       NUNCA mexe em Documentos, Downloads, Desktop, Cookies, Senhas, Histórico ou Lixeira!
-     * Modo Alto Desempenho Automático: ativa o plano Alto Desempenho via powercfg
-       (e em máquinas Windows 11 Modern Standby aplica o slider "Melhor Desempenho"
-       + CPU em 100% na tomada, evitando duplicar planos repetidos).
-   - Inventário completo: CPU, RAM (total/slots/MHz), discos, GPU + VRAM real,
-     DirectX Tier e Plano de Energia ativo.
-   - Bateria Pesada de Subsistemas:
-     * CPU Single-Core e Multi-Core (Crivo, FP64, SHA-256 e Matrizes)
-     * Raytracing 3D em CPU (cena reflexiva com anti-aliasing)
-     * Processamento de Imagem 4K (Gaussian Blur 5x5 + Filtro Sobel)
-     * Criptografia AES-256 + SHA-256 + Compressão GZip em paralelo
-     * Ordenação + Regex + Agregação estilo ERP/ETL
-     * GPU 3D DirectX Adaptativo (janela WPF 3D que escala até 520 mil triângulos
-       conforme o FPS e fecha sozinha em ~12 segundos)
-     * FurBench OpenGL (Estilo FurMark Embutido): janela OpenGL 3D com shader GLSL
-       estilo rosquinha peluda, VSync desligado, escala adaptativa 1..10 e proteção
-       anti-TDR (mede Score, FPS médio/mín/máx/1% Low e estabilidade térmica GPU).
-       (Bônus: se você colocar o FurMark oficial portátil em "ferramentas\FurMark\",
-       o script também detecta e roda automaticamente!)
-     * RAM: largura de banda (Write/Read/Copy) + Latência Aleatória DRAM (ns)
-     * Disco Interno C: sem cache (Sequencial 1 GB, Random 4K QD1, Multi-Thread
-       QD8, Misto 70/30 Banco de Dados e rajada de 2.500 arquivos pequenos)
-   - Cargas Reais com os Arquivos do Kit:
-     * CSV 2M linhas, JSONL 260 MB (busca HTTP 500), ZIP 15k arquivos e
-       Streaming + SHA-256 do Vídeo 4K e da imagem TIFF 96 MP.
-   - MOTOR DE ESTRESSE COMBINADO FULL-SYSTEM (malha fechada até completar ~5 min):
-     * Empurra CPU + GPU OpenGL (Fur-Torus) + RAM + Disco ao mesmo tempo no máximo!
-     * Um watchdog monitora engasgos/jitter do Windows, uso de RAM (>84-88%),
-       latência do disco (>1200 ms), queda de FPS da GPU e throttling térmico.
-     * Se a máquina não der conta, o controlador REDUZ a carga automaticamente
-       e depois tenta subir de volta para achar o TETO SUSTENTÁVEL MÁXIMO dela!
-
-4. Onde ficam os resultados e o navegador:
-   - Assim que termina, o relatório HTML abre SOZINHO no navegador padrão com:
-     * Score Geral + Teto Sustentável Médio (%) + Pontuação GPU FurBench
-     * Gráficos da linha do tempo (FurBench OpenGL, Carga vs Vazão, CPU/RAM/Jitter)
-     * Log de decisões do controlador adaptativo e veredito por área da empresa
-   - Tudo fica salvo em "resultados\":
-     * relatorio_<MAQUINA>_<DATA>.html
-     * comparativo_maquinas.csv  (abre no Excel! Cada máquina ganha uma linha)
-
-   Opções avançadas (via PowerShell/CMD se quiser personalizar):
-     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -DuracaoMinutos 10
-     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -Quick
-     Flags extras: -SemLimpeza | -SemAltoDesempenho | -SemOtimizacao | -NoBrowser
+   Uso avançado via linha de comando (sem abrir o Launcher):
+     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Desktop -Modo Pesado
+     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Notebook -Modo Corporativo
+     Flags extras: -DuracaoMinutos 15 | -Quick | -SemOtimizacao | -SemNavegadorAbas | -SemFurMarkOficial | -NoBrowser
 
 
 --------------------------------------------------------------------------------
