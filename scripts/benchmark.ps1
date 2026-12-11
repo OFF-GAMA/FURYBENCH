@@ -1,11 +1,17 @@
 ﻿param(
-    [int]$DuracaoMinutos = 5,
+    [ValidateSet("Auto", "Notebook", "Desktop")]
+    [string]$TipoEstacao = "Auto",
+    [ValidateSet("Corporativo", "Pesado")]
+    [string]$Modo = "Corporativo",
+    [int]$DuracaoMinutos = 0,
     [switch]$Quick,
     [switch]$NoBrowser,
     [switch]$NoGui,
     [switch]$SemOtimizacao,
     [switch]$SemLimpeza,
-    [switch]$SemAltoDesempenho
+    [switch]$SemAltoDesempenho,
+    [switch]$SemNavegadorAbas,
+    [switch]$SemFurMarkOficial
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,15 +41,74 @@ $KitRoot = Split-Path -Parent $ScriptDir
 $ArqDir  = Join-Path $KitRoot "arquivos_pesados"
 $ResDir  = Join-Path $KitRoot "resultados"
 
+# Deteccao automatica de chassi (Notebook vs Desktop) e alimentacao AC/Bateria
+$ChassiDetectado = "Nao identificado"
+$ChassiSugerido = "Desktop"
+$TemBateria = $false
+$NaBateria = $false
+$StatusBateria = "Alimentacao AC Direta (Desktop)"
+try {
+    $bats = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
+    if ($bats.Count -gt 0) {
+        $TemBateria = $true
+        $b0 = $bats[0]
+        $pctBat = if ($b0.EstimatedChargeRemaining -ne $null) { "$($b0.EstimatedChargeRemaining)%" } else { "N/D" }
+        $onAc = ($b0.BatteryStatus -in @(2, 6, 7, 8, 9))
+        if ($onAc) {
+            $StatusBateria = "Notebook na Tomada (AC) - Bateria $pctBat"
+        } else {
+            $NaBateria = $true
+            $StatusBateria = "Notebook na Bateria (DC) - $pctBat"
+        }
+    }
+} catch { }
+
+try {
+    $enc = @(Get-CimInstance -ClassName Win32_SystemEnclosure -ErrorAction SilentlyContinue)
+    $codes = @()
+    foreach ($e in $enc) { if ($e.ChassisTypes) { $codes += $e.ChassisTypes } }
+    $laptopCodes = @(8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32)
+    $desktopCodes = @(3, 4, 5, 6, 7, 13, 15, 16, 17, 24, 35)
+    $isLap = ($codes | Where-Object { $_ -in $laptopCodes }).Count -gt 0
+    $isDesk = ($codes | Where-Object { $_ -in $desktopCodes }).Count -gt 0
+    if ($isLap -or $TemBateria) {
+        $ChassiSugerido = "Notebook"
+        $ChassiDetectado = "Notebook / Portatil"
+    } elseif ($isDesk) {
+        $ChassiSugerido = "Desktop"
+        $ChassiDetectado = "Desktop / Torre / All-in-One"
+    } elseif ($codes.Count -gt 0) {
+        $ChassiDetectado = "Chassi Codigo $($codes -join ',')"
+    }
+} catch {
+    if ($TemBateria) {
+        $ChassiSugerido = "Notebook"
+        $ChassiDetectado = "Notebook (Bateria detectada)"
+    }
+}
+
+if ($TipoEstacao -eq "Auto") {
+    $TipoEstacao = $ChassiSugerido
+}
+if ($DuracaoMinutos -le 0) {
+    if ($Modo -eq "Pesado") {
+        $DuracaoMinutos = if ($TipoEstacao -eq "Desktop") { 15 } else { 12 }
+    } else {
+        $DuracaoMinutos = 6
+    }
+}
 if ($DuracaoMinutos -lt 1) { $DuracaoMinutos = 1 }
 $BenchStartTime = Get-Date
 
 try { Clear-Host } catch { }
-Write-Host "============================================================================" -ForegroundColor Blue
-Write-Host "  KIT PORTATIL DE BENCHMARK E ESTRESSE ADAPTATIVO (~$DuracaoMinutos MIN)" -ForegroundColor White
-Write-Host "============================================================================" -ForegroundColor Blue
+Write-Host "============================================================================" -ForegroundColor Cyan
+Write-Host ("  FURYBENCH PRO v2.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Info ("Pasta do Kit : " + $KitRoot)
-if ($Quick) { Write-Warn "Modo -Quick ativado (bateria reduzida + estresse de ~18s para validacao rapida)." }
+Write-Info ("Estacao      : $TipoEstacao (Detectado: $ChassiDetectado | $StatusBateria)")
+Write-Info ("Modo Ativo   : $Modo")
+if ($NaBateria) { Write-Warn "Notebook conectado na BATERIA! Plugue o carregador na tomada para evitar corte de potencia." }
+if ($Quick) { Write-Warn "Modo -Quick ativado (bateria calibrada acelerada + estresse reduzido para validacao rapida)." }
 
 # Detecta origem (disco local, pendrive ou rede)
 $OrigemKit = "Disco Local"
@@ -315,6 +380,20 @@ namespace KitBench
         {
             Categories = new List<CleanupCategoryResult>();
         }
+    }
+
+    public class CorporateBenchResult
+    {
+        public int SimulatedTabs;
+        public int DurationSeconds;
+        public long TotalOps;
+        public double OpsPerSec;
+        public double AvgJitterMs;
+        public double P95JitterMs;
+        public double MaxJitterMs;
+        public double PeakRamPct;
+        public double FluidityScore;
+        public string Summary;
     }
 
     public static class Runner
@@ -1645,6 +1724,211 @@ namespace KitBench
 
             return res;
         }
+
+        // Simulacao corporativa concorrente: multiplas abas SaaS/DOM + planilhas + reuniao 1080p + docs/I-O + watchdog fluidez
+        public static CorporateBenchResult RunCorporateMultitaskBench(string workDir, int durationSeconds, int simulatedTabs)
+        {
+            CorporateBenchResult res = new CorporateBenchResult();
+            res.SimulatedTabs = simulatedTabs;
+            res.DurationSeconds = durationSeconds;
+
+            Directory.CreateDirectory(workDir);
+            string ioDir = Path.Combine(workDir, "corp_multitask");
+            Directory.CreateDirectory(ioDir);
+
+            int runningFlag = 1;
+            long totalOps = 0;
+            List<double> jitters = new List<double>();
+            object jitLock = new object();
+            double peakRamPct = 0.0;
+
+            long[] m0 = GetMemoryBytes();
+            long availBytes = m0[1];
+            int perTabMb = (availBytes > 8L * 1024 * 1024 * 1024) ? 16 : ((availBytes > 4L * 1024 * 1024 * 1024) ? 10 : 5);
+            int maxSafeTabs = (int)Math.Max(4L, (availBytes - 1500L * 1024 * 1024) / (perTabMb * 1024L * 1024L));
+            int arenaTabs = Math.Min(simulatedTabs, maxSafeTabs);
+            List<byte[]> tabArenas = new List<byte[]>(arenaTabs);
+            try
+            {
+                for (int i = 0; i < arenaTabs; i++)
+                {
+                    byte[] arr = new byte[perTabMb * 1024 * 1024];
+                    for (int p = 0; p < arr.Length; p += 16384) arr[p] = (byte)(i + 1);
+                    tabArenas.Add(arr);
+                }
+            }
+            catch { }
+
+            string domSample = "<tr><td class='sku'>ERP-2026-0912</td><td class='uf'>SP</td><td class='val'>14890.50</td><td>{\"status\":200,\"lat\":14.2,\"metric\":98.4}</td></tr>";
+            Regex corpRx = new Regex(@"class='([^']+)'>([^<]+)<|""metric"":(\d+\.\d+)", RegexOptions.Compiled);
+
+            Thread thTabs = new Thread(() =>
+            {
+                int idx = 0;
+                StringBuilder sb = new StringBuilder(32768);
+                while (Thread.VolatileRead(ref runningFlag) == 1)
+                {
+                    sb.Clear();
+                    for (int r = 0; r < 120; r++) sb.Append(domSample);
+                    string doc = sb.ToString();
+                    MatchCollection mc = corpRx.Matches(doc);
+                    if (tabArenas.Count > 0)
+                    {
+                        byte[] buf = tabArenas[idx % tabArenas.Count];
+                        for (int k = 0; k < buf.Length; k += 32768) buf[k] = (byte)(buf[k] ^ (byte)(mc.Count & 0xFF));
+                    }
+                    idx++;
+                    Interlocked.Increment(ref totalOps);
+                    Thread.Sleep(18);
+                }
+            });
+
+            Thread thSheet = new Thread(() =>
+            {
+                double[] grid = new double[220 * 44];
+                for (int i = 0; i < grid.Length; i++) grid[i] = (i % 97) * 1.13 + 5.0;
+                int pass = 0;
+                while (Thread.VolatileRead(ref runningFlag) == 1)
+                {
+                    double agg = 0;
+                    for (int row = 0; row < 220; row++)
+                    {
+                        double rowSum = 0;
+                        int baseIdx = row * 44;
+                        for (int col = 0; col < 40; col++)
+                        {
+                            double v = grid[baseIdx + col] * 1.035 + (pass & 7);
+                            rowSum += (v > 55.0) ? v * 0.92 : v * 1.08;
+                        }
+                        grid[baseIdx + 43] = rowSum;
+                        agg += rowSum;
+                    }
+                    if (agg < -99999.0) Console.Write("");
+                    pass++;
+                    Interlocked.Increment(ref totalOps);
+                    Thread.Sleep(22);
+                }
+            });
+
+            Thread thTeams = new Thread(() =>
+            {
+                byte[] frame = new byte[1920 * 1080 * 2];
+                byte[] encOut = new byte[1920 * 1080 * 2 + 32];
+                byte[] key = new byte[32];
+                byte[] iv = new byte[16];
+                for (int i = 0; i < 32; i++) key[i] = (byte)(i + 11);
+                using (Aes aes = Aes.Create())
+                {
+                    aes.KeySize = 256; aes.Key = key; aes.IV = iv;
+                    using (ICryptoTransform enc = aes.CreateEncryptor())
+                    {
+                        int step = 0;
+                        while (Thread.VolatileRead(ref runningFlag) == 1)
+                        {
+                            for (int p = step & 15; p < frame.Length; p += 16) frame[p] = (byte)((p + step) & 0xFF);
+                            enc.TransformBlock(frame, 0, 262144, encOut, 0);
+                            step++;
+                            Interlocked.Increment(ref totalOps);
+                            Thread.Sleep(33);
+                        }
+                    }
+                }
+            });
+
+            Thread thDocs = new Thread(() =>
+            {
+                byte[] docPayload = Encoding.UTF8.GetBytes("CONTRATO_CORPORATIVO_ERP_ANEXO_FINANCEIRO_2026_BLOCO_AUDIT_OK\n");
+                byte[] bigDoc = new byte[512 * 1024];
+                for (int o = 0; o < bigDoc.Length; o += docPayload.Length)
+                {
+                    Buffer.BlockCopy(docPayload, 0, bigDoc, o, Math.Min(docPayload.Length, bigDoc.Length - o));
+                }
+                int fIdx = 0;
+                using (SHA256 sha = SHA256.Create())
+                {
+                    while (Thread.VolatileRead(ref runningFlag) == 1)
+                    {
+                        try
+                        {
+                            using (MemoryStream ms = new MemoryStream())
+                            using (GZipStream gz = new GZipStream(ms, CompressionLevel.Fastest, true))
+                            {
+                                gz.Write(bigDoc, 0, bigDoc.Length);
+                            }
+                            sha.ComputeHash(bigDoc);
+                            string fp = Path.Combine(ioDir, "doc_" + (fIdx % 6) + ".tmp");
+                            File.WriteAllBytes(fp, bigDoc);
+                            byte[] rd = File.ReadAllBytes(fp);
+                            if (rd.Length > 0) Interlocked.Increment(ref totalOps);
+                            fIdx++;
+                        }
+                        catch { }
+                        Thread.Sleep(45);
+                    }
+                }
+            });
+
+            Thread thWatch = new Thread(() =>
+            {
+                Stopwatch swW = new Stopwatch();
+                while (Thread.VolatileRead(ref runningFlag) == 1)
+                {
+                    swW.Restart();
+                    Thread.Sleep(40);
+                    swW.Stop();
+                    double j = Math.Max(0.0, swW.Elapsed.TotalMilliseconds - 40.0);
+                    long[] mem = GetMemoryBytes();
+                    double rPct = mem[0] > 0 ? ((double)(mem[0] - mem[1]) * 100.0) / mem[0] : 0.0;
+                    lock (jitLock)
+                    {
+                        jitters.Add(j);
+                        if (rPct > peakRamPct) peakRamPct = rPct;
+                    }
+                }
+            });
+
+            List<Thread> workers = new List<Thread> { thTabs, thSheet, thTeams, thDocs, thWatch };
+            for (int i = 0; i < workers.Count; i++)
+            {
+                workers[i].IsBackground = true;
+                workers[i].Start();
+            }
+
+            Thread.Sleep(durationSeconds * 1000);
+            Interlocked.Exchange(ref runningFlag, 0);
+            for (int i = 0; i < workers.Count; i++)
+            {
+                try { workers[i].Join(1500); } catch { }
+            }
+
+            tabArenas.Clear();
+            tabArenas = null;
+            try { if (Directory.Exists(ioDir)) Directory.Delete(ioDir, true); } catch { }
+            GC.Collect();
+
+            res.TotalOps = totalOps;
+            res.OpsPerSec = Math.Round(totalOps / Math.Max(1.0, (double)durationSeconds), 1);
+            res.PeakRamPct = Math.Round(peakRamPct, 1);
+
+            if (jitters.Count > 0)
+            {
+                jitters.Sort();
+                double sumJ = 0;
+                for (int i = 0; i < jitters.Count; i++) sumJ += jitters[i];
+                res.AvgJitterMs = Math.Round(sumJ / jitters.Count, 1);
+                int idx95 = Math.Min(jitters.Count - 1, (int)(jitters.Count * 0.95));
+                res.P95JitterMs = Math.Round(jitters[idx95], 1);
+                res.MaxJitterMs = Math.Round(jitters[jitters.Count - 1], 1);
+            }
+
+            double penJitter = Math.Max(0.0, (res.P95JitterMs - 14.0) * 0.85) + Math.Max(0.0, (res.AvgJitterMs - 6.0) * 1.4);
+            double penRam = Math.Max(0.0, (res.PeakRamPct - 85.0) * 1.8);
+            double bonusThru = Math.Min(12.0, (res.OpsPerSec / 180.0) * 12.0);
+            double rawFlu = 90.0 + bonusThru - penJitter - penRam;
+            res.FluidityScore = Math.Round(Math.Min(100.0, Math.Max(10.0, rawFlu)), 0);
+            res.Summary = string.Format("{0} abas + ERP + Teams 1080p | Fluidez {1}/100 (P95 Jitter {2:0.0}ms)", simulatedTabs, res.FluidityScore, res.P95JitterMs);
+            return res;
+        }
     }
 
     // =========================================================================
@@ -2090,7 +2374,7 @@ namespace KitBench
 
             Thread glThread = new Thread(() =>
             {
-                GlSession ses = OpenFurSession(width, height, "Kit Teste Maquinas - FurBench OpenGL (Estilo FurMark)");
+                GlSession ses = OpenFurSession(width, height, "FURYBENCH PRO - FurBench OpenGL (Estilo FurMark)");
                 if (!ses.Valid)
                 {
                     res.Success = false;
@@ -2346,6 +2630,7 @@ namespace KitBench
         private bool _sawThrottle = false;
 
         private bool _gpuStressEnabled = false;
+        private bool _heavyMode = false;
         private volatile int _gpuLevel = 3;
         private volatile float _gpuFps = 0.0f;
         private volatile bool _gpuLimitFlag = false;
@@ -2356,22 +2641,32 @@ namespace KitBench
 
         public void Start(string workDir, long totalRamBytes)
         {
-            Start(workDir, totalRamBytes, false);
+            Start(workDir, totalRamBytes, false, false);
         }
 
         public void Start(string workDir, long totalRamBytes, bool enableGpuStress)
+        {
+            Start(workDir, totalRamBytes, enableGpuStress, false);
+        }
+
+        public void Start(string workDir, long totalRamBytes, bool enableGpuStress, bool heavyMode)
         {
             _workDir = workDir;
             _totalRamBytes = totalRamBytes;
             _is64Bit = (IntPtr.Size == 8);
             _gpuStressEnabled = enableGpuStress;
+            _heavyMode = heavyMode;
+            _currentLoadPct = heavyMode ? 95 : 85;
             Directory.CreateDirectory(_workDir);
 
+            double ramFracCap = heavyMode ? 0.74 : 0.60;
+            long maxCapGb = heavyMode ? 24L : 16L;
             long maxHoldBytes = _is64Bit
-                ? Math.Min(20L * 1024 * 1024 * 1024, (long)(totalRamBytes * 0.65))
+                ? Math.Min(maxCapGb * 1024 * 1024 * 1024, (long)(totalRamBytes * ramFracCap))
                 : 512L * 1024 * 1024;
             _maxRamBlocks = (int)Math.Max(1L, maxHoldBytes / (128L * 1024 * 1024));
-            _targetRamBlocks = Math.Min(_maxRamBlocks, Math.Max(2, (int)((totalRamBytes * 0.25) / (128L * 1024 * 1024))));
+            double initFrac = heavyMode ? 0.42 : 0.25;
+            _targetRamBlocks = Math.Min(_maxRamBlocks, Math.Max(2, (int)((totalRamBytes * initFrac) / (128L * 1024 * 1024))));
 
             long[] t0 = Runner.GetCpuSystemTimes();
             _prevIdle = t0[0]; _prevKernel = t0[1]; _prevUser = t0[2];
@@ -2409,10 +2704,12 @@ namespace KitBench
 
             if (enableGpuStress)
             {
+                int gW = heavyMode ? 1024 : 760;
+                int gH = heavyMode ? 600 : 440;
                 Thread gpuTh = new Thread(() =>
                 {
                     FurGlRunner.RunStressLoop(
-                        760, 440,
+                        gW, gH,
                         () => _running,
                         () => _currentLoadPct,
                         (fps, lvl, hitLimit) =>
@@ -2428,22 +2725,27 @@ namespace KitBench
                 _threads.Add(gpuTh);
             }
 
-            _events.Add("00:00 - Inicio do estresse sustentado adaptativo em 85% de carga alvo.");
+            _events.Add(heavyMode
+                ? "00:00 - Inicio do estresse PESADO EXTREMO adaptativo em 95% de carga alvo."
+                : "00:00 - Inicio do estresse corporativo adaptativo em 85% de carga alvo.");
         }
 
         private void CpuWorker(int tid, int totalThreads)
         {
-            double[] matA = new double[48 * 48];
-            double[] matB = new double[48 * 48];
-            double[] matC = new double[48 * 48];
+            int matN = _heavyMode ? 64 : 48;
+            int trigLoops = _heavyMode ? 650 : 380;
+            int bufSize = _heavyMode ? 32768 : 16384;
+            double[] matA = new double[matN * matN];
+            double[] matB = new double[matN * matN];
+            double[] matC = new double[matN * matN];
             for (int i = 0; i < matA.Length; i++)
             {
                 matA[i] = ((i + tid) % 53) * 0.021 + 0.1;
                 matB[i] = ((i * 5 + tid) % 47) * 0.019 + 0.2;
             }
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[bufSize];
             for (int i = 0; i < buf.Length; i++) buf[i] = (byte)((i + tid) & 0xFF);
-            byte[] encBuf = new byte[16384 + 32];
+            byte[] encBuf = new byte[bufSize + 32];
             byte[] aesKey = new byte[32];
             byte[] aesIv = new byte[16];
             for (int i = 0; i < 32; i++) aesKey[i] = (byte)(i + tid);
@@ -2469,18 +2771,18 @@ namespace KitBench
                             continue;
                         }
 
-                        for (int i = 0; i < 48; i++)
+                        for (int i = 0; i < matN; i++)
                         {
-                            int r = i * 48;
-                            for (int k = 0; k < 48; k++)
+                            int r = i * matN;
+                            for (int k = 0; k < matN; k++)
                             {
                                 double aik = matA[r + k];
-                                int bk = k * 48;
-                                for (int j = 0; j < 48; j++) matC[r + j] += aik * matB[bk + j];
+                                int bk = k * matN;
+                                for (int j = 0; j < matN; j++) matC[r + j] += aik * matB[bk + j];
                             }
                         }
                         double acc = matC[(iter * 7) % matC.Length] * 0.0001;
-                        for (int k = 0; k < 400; k++)
+                        for (int k = 0; k < trigLoops; k++)
                         {
                             acc += Math.Sqrt(Math.Abs(Math.Sin(k * 0.13 + acc) * Math.Cos(k * 0.07)));
                         }
@@ -2509,13 +2811,15 @@ namespace KitBench
         {
             int blockSize = 128 * 1024 * 1024;
             int touchCursor = 0;
+            double minFreeRatio = _heavyMode ? 0.12 : 0.16;
+            int touchStride = _heavyMode ? 8192 : 16384;
             while (_running)
             {
                 try
                 {
                     long[] mem = Runner.GetMemoryBytes();
                     long avail = mem[1];
-                    long minFreeReserve = Math.Max(1024L * 1024 * 1024, (long)(_totalRamBytes * 0.14));
+                    long minFreeReserve = Math.Max(1024L * 1024 * 1024, (long)(_totalRamBytes * minFreeRatio));
 
                     lock (_ramLock)
                     {
@@ -2534,7 +2838,7 @@ namespace KitBench
                         if (_ramHold.Count > 0)
                         {
                             byte[] cur = _ramHold[touchCursor % _ramHold.Count];
-                            for (int p = 0; p < cur.Length; p += 16384)
+                            for (int p = 0; p < cur.Length; p += touchStride)
                             {
                                 cur[p] = (byte)(cur[p] + 1);
                             }
@@ -2553,7 +2857,7 @@ namespace KitBench
                     GC.Collect(2, GCCollectionMode.Forced, false);
                 }
                 catch { }
-                Thread.Sleep(180);
+                Thread.Sleep(_heavyMode ? 110 : 180);
             }
         }
 
@@ -2561,6 +2865,7 @@ namespace KitBench
         {
             string stressFile = Path.Combine(_workDir, "stress_sustained_io.bin");
             int chunk4M = 4 * 1024 * 1024;
+            int totalChunks = _heavyMode ? 64 : 16;
             byte[] buf = new byte[chunk4M];
             Random rng = new Random(909);
             rng.NextBytes(buf);
@@ -2570,7 +2875,7 @@ namespace KitBench
             {
                 using (FileStream fs = new FileStream(stressFile, FileMode.Create, FileAccess.Write, FileShare.None, chunk4M, FileOptions.WriteThrough))
                 {
-                    for (int i = 0; i < 16; i++)
+                    for (int i = 0; i < totalChunks; i++)
                     {
                         if (!_running) break;
                         fs.Write(buf, 0, chunk4M);
@@ -2585,15 +2890,21 @@ namespace KitBench
                         using (FileStream fs = new FileStream(stressFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.WriteThrough | FileOptions.RandomAccess))
                         {
                             long fileLen = fs.Length;
-                            long blockPos = ((long)rng.Next(0, 15)) * chunk4M;
-                            if (blockPos + chunk4M <= fileLen)
+                            int wLoops = _heavyMode ? 2 : 1;
+                            for (int wl = 0; wl < wLoops; wl++)
                             {
-                                fs.Seek(blockPos, SeekOrigin.Begin);
-                                fs.Write(buf, 0, chunk4M);
+                                long blockPos = ((long)rng.Next(0, Math.Max(1, totalChunks - 1))) * chunk4M;
+                                if (blockPos + chunk4M <= fileLen)
+                                {
+                                    fs.Seek(blockPos, SeekOrigin.Begin);
+                                    fs.Write(buf, 0, chunk4M);
+                                }
                             }
-                            for (int q = 0; q < 24; q++)
+                            int qLoops = _heavyMode ? 48 : 24;
+                            long maxPage = Math.Max(1L, (fileLen / 4096L) - 2L);
+                            for (int q = 0; q < qLoops; q++)
                             {
-                                long p4 = ((long)rng.Next(0, 16000)) * 4096L;
+                                long p4 = ((long)(rng.NextDouble() * maxPage)) * 4096L;
                                 if (p4 + 4096 <= fileLen)
                                 {
                                     fs.Seek(p4, SeekOrigin.Begin);
@@ -2607,7 +2918,7 @@ namespace KitBench
                     _lastDiskOpMs = sw.Elapsed.TotalMilliseconds;
 
                     int pct = _currentLoadPct;
-                    int basePause = Math.Max(80, (105 - pct) * 8);
+                    int basePause = _heavyMode ? Math.Max(35, (105 - pct) * 5) : Math.Max(80, (105 - pct) * 8);
                     if (_lastDiskOpMs > 800.0) basePause += 350;
                     Thread.Sleep(basePause);
                 }
@@ -3465,6 +3776,8 @@ try {
     if ($GpuList.Count -eq 0) { $GpuList = @("GPU nao detectada via WMI/Registro/OpenGL") }
 
     Write-Info "Maquina  : $Hostname ($Usuario) | $OsCaption"
+    Write-Info "Estacao  : $TipoEstacao ($ChassiDetectado) | $StatusBateria"
+    Write-Info "Modo     : $Modo (Alvo ~$DuracaoMinutos min)"
     Write-Info "Energia  : $PowerPlan"
     if ($IsPowerSaver) { Write-Warn "Plano 'Economia de energia' ativo! Isso reduz severamente o desempenho real da maquina." }
     Write-Info "CPU      : $CpuName ($CpuCores cores / $CpuThreads threads, max $CpuMaxMhz MHz)"
@@ -3473,50 +3786,246 @@ try {
     Write-Info "Drive C: : $CDriveFreeGB GB livres de $CDriveTotalGB GB"
     Write-Info ("GPU(s)   : " + ($GpuList -join " ; ") + " | WPF DirectX Tier: $RenderTier")
 
-    # =========================================================================
-    # 3. BATERIA PESADA POR SUBSISTEMA (CPU, RENDER 3D, IMAGEM 4K, CRIPTO, ERP, GPU)
-    # =========================================================================
-    Write-Sec "4/8 - Bateria pesada de CPU, Render 3D, Imagem 4K, Cripto, ERP e GPU"
+    function Invoke-RealBrowserTabsTest {
+        param(
+            [string]$WorkDir,
+            [int]$TabCount,
+            [int]$DurationSec,
+            [double]$SystemRamGB
+        )
+        $resObj = [PSCustomObject]@{
+            Executed       = $false
+            BrowserName    = "Nao executado"
+            TabCount       = $TabCount
+            AllocatedMbTab = 0
+            BrowserRamMB   = 0.0
+            ProcessCount   = 0
+            PeakSysRamPct  = 0.0
+            AvgJitterMs    = 0.0
+            LaunchSeconds  = 0.0
+            Summary        = "Teste multi-abas real nao executado"
+        }
 
-    $singleIter = if ($Quick) { 8 } else { 28 }
-    $multiUnits = if ($Quick) { [Math]::Max(32, $CpuThreads * 8) } else { [Math]::Max(96, $CpuThreads * 22) }
+        $browserExe = $null
+        $browserName = ""
+        $candidates = @(
+            @{ Name = "Microsoft Edge"; Path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" },
+            @{ Name = "Microsoft Edge"; Path = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" },
+            @{ Name = "Google Chrome";  Path = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" },
+            @{ Name = "Google Chrome";  Path = "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" }
+        )
+        foreach ($cand in $candidates) {
+            if (-not [string]::IsNullOrEmpty($cand.Path) -and (Test-Path $cand.Path)) {
+                $browserExe = $cand.Path
+                $browserName = $cand.Name
+                break
+            }
+        }
+        if (-not $browserExe) {
+            $resObj.Summary = "Edge/Chrome nao encontrado nesta maquina (coberto pelo simulador interno .NET)"
+            return $resObj
+        }
 
-    Write-Info "Testando CPU Single-Core (Crivo + FP64 + SHA-256 + Matriz 96x96)..."
+        $token = "fury_prof_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8)
+        $profDir = Join-Path $WorkDir $token
+        $appHtml = Join-Path $WorkDir "corp_tab_sim.html"
+        $perTabMb = if ($SystemRamGB -ge 15.0) { 16 } elseif ($SystemRamGB -ge 9.5) { 10 } else { 5 }
+
+        $tabPage = @"
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><title>FURYBENCH Tab</title>
+<style>body{background:#090D14;color:#E2E8F0;font-family:Segoe UI,Arial,sans-serif;margin:16px}canvas{background:#111827;border:1px solid #1F2937;border-radius:8px;width:100%;max-width:720px;height:140px}</style>
+</head>
+<body>
+<h3 id="ttl">FURYBENCH App Corporativo</h3>
+<canvas id="cv" width="720" height="140"></canvas>
+<table id="tbl" style="width:100%;font-size:12px;margin-top:10px;border-collapse:collapse;"></table>
+<script>
+const p = new URLSearchParams(location.search);
+const tid = p.get('tab') || '1';
+document.title = 'FURYBENCH Aba #' + tid;
+document.getElementById('ttl').textContent = 'Modulo ERP / BI - Aba Corporativa #' + tid;
+const heapBuf = new Uint8Array($perTabMb * 1024 * 1024);
+for (let i = 0; i < heapBuf.length; i += 4096) heapBuf[i] = (i + tid.length) & 255;
+const tbl = document.getElementById('tbl');
+let rows = '';
+for (let r = 0; r < 450; r++) rows += '<tr><td>REG-' + tid + '-' + r + '</td><td>Ativo</td><td>' + ((r * 17.3) % 999).toFixed(2) + '</td></tr>';
+tbl.innerHTML = rows;
+const ctx = document.getElementById('cv').getContext('2d');
+let tick = 0;
+setInterval(function () {
+  tick++;
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, 720, 140);
+  ctx.strokeStyle = '#38BDF8';
+  ctx.beginPath();
+  for (let x = 0; x < 720; x += 12) {
+    const y = 70 + Math.sin((x + tick * 8) * 0.04) * 42;
+    if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  heapBuf[(tick * 4099) % heapBuf.length] = tick & 255;
+}, 140);
+</script>
+</body></html>
+"@
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($appHtml, $tabPage, $utf8NoBom)
+        New-Item -ItemType Directory -Path $profDir -Force | Out-Null
+
+        $baseUri = ([System.Uri]$appHtml).AbsoluteUri
+        $argList = @(
+            "--new-window",
+            "--user-data-dir=`"$profDir`"",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-session-crashed-bubble",
+            "--disable-extensions",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding"
+        )
+        for ($t = 1; $t -le $TabCount; $t++) {
+            $argList += ($baseUri + "?tab=$t")
+        }
+
+        $proc = $null
+        try {
+            $swLaunch = [System.Diagnostics.Stopwatch]::StartNew()
+            $proc = Start-Process -FilePath $browserExe -ArgumentList $argList -PassThru
+            $swMon = [System.Diagnostics.Stopwatch]::StartNew()
+            $jitList = New-Object System.Collections.Generic.List[double]
+            $maxMemMb = 0.0
+            $maxProcCnt = 0
+            $maxSysRam = 0.0
+
+            while ($swMon.Elapsed.TotalSeconds -lt $DurationSec) {
+                $swTick = [System.Diagnostics.Stopwatch]::StartNew()
+                Start-Sleep -Milliseconds 700
+                $swTick.Stop()
+                $j = [Math]::Max(0.0, ($swTick.Elapsed.TotalMilliseconds - 700.0))
+                $jitList.Add($j)
+
+                $isoProcs = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$token*" })
+                if ($isoProcs.Count -gt 0) {
+                    if ($swLaunch.IsRunning -and $isoProcs.Count -ge 3) { $swLaunch.Stop() }
+                    $sumWs = 0L
+                    foreach ($ip in $isoProcs) { $sumWs += [long]$ip.WorkingSetSize }
+                    $mb = [Math]::Round($sumWs / 1MB, 1)
+                    if ($mb -gt $maxMemMb) { $maxMemMb = $mb }
+                    if ($isoProcs.Count -gt $maxProcCnt) { $maxProcCnt = $isoProcs.Count }
+                }
+                $mNow = [KitBench.Runner]::GetMemoryBytes()
+                if ($mNow[0] -gt 0) {
+                    $sp = [Math]::Round((($mNow[0] - $mNow[1]) * 100.0) / $mNow[0], 1)
+                    if ($sp -gt $maxSysRam) { $maxSysRam = $sp }
+                }
+            }
+            if ($swLaunch.IsRunning) { $swLaunch.Stop() }
+
+            $avgJ = if ($jitList.Count -gt 0) { [Math]::Round(($jitList | Measure-Object -Average).Average, 1) } else { 0.0 }
+            $resObj.Executed = $true
+            $resObj.BrowserName = $browserName
+            $resObj.AllocatedMbTab = $perTabMb
+            $resObj.BrowserRamMB = $maxMemMb
+            $resObj.ProcessCount = $maxProcCnt
+            $resObj.PeakSysRamPct = $maxSysRam
+            $resObj.AvgJitterMs = $avgJ
+            $resObj.LaunchSeconds = [Math]::Round($swLaunch.Elapsed.TotalSeconds, 2)
+            $resObj.Summary = "$browserName ($TabCount abas isoladas): ${maxMemMb} MB RAM em $maxProcCnt processos (jitter medio ${avgJ}ms)"
+        } catch {
+            $resObj.Summary = "Falha controlada ao testar abas reais: $($_.Exception.Message)"
+        } finally {
+            $isoKill = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$token*" })
+            foreach ($ik in $isoKill) {
+                try {
+                    $pObj = Get-Process -Id $ik.ProcessId -ErrorAction SilentlyContinue
+                    if ($pObj) { $null = $pObj.CloseMainWindow() }
+                } catch { }
+            }
+            Start-Sleep -Milliseconds 700
+            $isoRem = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$token*" })
+            foreach ($ir in $isoRem) {
+                try { Stop-Process -Id $ir.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            if ($proc -and -not $proc.HasExited) {
+                try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            Start-Sleep -Milliseconds 350
+            try { if (Test-Path $profDir) { Remove-Item $profDir -Recurse -Force -ErrorAction SilentlyContinue } } catch { }
+            try { if (Test-Path $appHtml) { Remove-Item $appHtml -Force -ErrorAction SilentlyContinue } } catch { }
+        }
+        return $resObj
+    }
+
+    # =========================================================================
+    # 4. BATERIA DE SUBSISTEMAS + CORPORATIVO MULTI-ABAS + GPU + FURMARK 2
+    # =========================================================================
+    Write-Sec "4/8 - Bateria de Subsistemas ($Modo / $TipoEstacao) + GPU + FurMark 2"
+
+    $isPesado = ($Modo -eq "Pesado")
+    $singleIter = if ($Quick) { 8 } elseif ($isPesado) { 42 } else { 24 }
+    $multiUnits = if ($Quick) { [Math]::Max(32, $CpuThreads * 8) } elseif ($isPesado) { [Math]::Max(160, $CpuThreads * 34) } else { [Math]::Max(96, $CpuThreads * 20) }
+
+    Write-Info "Testando CPU Single-Core (Crivo + FP64 + SHA-256 + Matriz 96x96 | x$singleIter)..."
     $cpuSingle = [KitBench.Runner]::RunCpuSingle($singleIter)
     Write-Ok "CPU Single-Core : $($cpuSingle.ElapsedSeconds.ToString('0.00')) s | Score: $($cpuSingle.Score)"
 
-    Write-Info "Testando CPU Multi-Core (2 passadas paralelas + Matriz 112x112)..."
+    Write-Info "Testando CPU Multi-Core (2 passadas paralelas + Matriz 112x112 | $multiUnits unidades)..."
     $cpuMulti = [KitBench.Runner]::RunCpuMulti($multiUnits)
     $scaleRatio = if ($cpuSingle.Score -gt 0) { [Math]::Round($cpuMulti.Score / $cpuSingle.Score, 2) } else { 1.0 }
     Write-Ok "CPU Multi-Core  : Pass1 $($cpuMulti.Pass1Seconds)s | Pass2 $($cpuMulti.Pass2Seconds)s | Score: $($cpuMulti.Score) (Escala: ${scaleRatio}x)"
 
-    $rtW = if ($Quick) { 480 } else { 960 }
-    $rtH = if ($Quick) { 270 } else { 540 }
-    $rtP = if ($Quick) { 4 } else { 12 }
+    $rtW = if ($Quick) { 480 } elseif ($isPesado) { 1280 } else { 960 }
+    $rtH = if ($Quick) { 270 } elseif ($isPesado) { 720 } else { 540 }
+    $rtP = if ($Quick) { 4 } elseif ($isPesado) { 16 } else { 10 }
     Write-Info "Renderizando cena Raytracing 3D em CPU (${rtW}x${rtH} x${rtP}, AA 2x2, 6 esferas reflexivas)..."
     $rayRes = [KitBench.Runner]::RunRaytraceBench($rtW, $rtH, $rtP)
     Write-Ok "Raytracing 3D   : $($rayRes.ElapsedSeconds) s | $($rayRes.MegaRaysPerSec) MRays/s | Score: $($rayRes.Score)"
 
     $imW = if ($Quick) { 1920 } else { 3840 }
     $imH = if ($Quick) { 1080 } else { 2160 }
-    $imP = if ($Quick) { 3 } else { 8 }
+    $imP = if ($Quick) { 3 } elseif ($isPesado) { 14 } else { 6 }
     Write-Info "Aplicando Gaussian Blur 5x5 + Sobel em imagem ${imW}x${imH} (x${imP} passes)..."
     $imgRes = [KitBench.Runner]::RunImageFilterBench($imW, $imH, $imP)
     Write-Ok "Filtro Imagem 4K: $($imgRes.ElapsedSeconds) s | $($imgRes.MegaPixelsPerSec) MP/s | Score: $($imgRes.Score)"
 
-    $cryMb = if ($Quick) { 64 } else { 256 }
+    $cryMb = if ($Quick) { 64 } elseif ($isPesado) { 512 } else { 256 }
     Write-Info "Testando Criptografia AES-256 + SHA-256 + GZip paralelo ($cryMb MB)..."
     $cryRes = [KitBench.Runner]::RunCryptoCompressBench($cryMb)
     Write-Ok "Cripto & GZip   : AES-256 $($cryRes.AesMBs) MB/s | SHA-256 $($cryRes.Sha256MBs) MB/s | GZip $($cryRes.GzipMBs) MB/s"
 
-    $erpN = if ($Quick) { 600000 } else { 2500000 }
+    $erpN = if ($Quick) { 600000 } elseif ($isPesado) { 4500000 } else { 2500000 }
     Write-Info "Testando Ordenacao + Regex + Agregacao ERP ($erpN registros)..."
     $erpRes = [KitBench.Runner]::RunErpSortRegexBench($erpN)
     Write-Ok "ERP Sort/Regex  : $($erpRes.ElapsedSeconds) s | Score: $($erpRes.Score)"
 
+    # Simulacao Corporativa Multitarefa + Multi-Abas Reais (foco no Modo Corporativo)
+    $corpSimTabs = if ($TipoEstacao -eq "Desktop") { 32 } else { 24 }
+    $corpSimSec  = if ($Quick) { 6 } elseif (-not $isPesado) { 16 } else { 8 }
+    Write-Info "Simulando ambiente corporativo ($corpSimTabs abas SaaS + Excel + Reuniao 1080p + Docs I/O por ${corpSimSec}s)..."
+    $corpMtRes = [KitBench.Runner]::RunCorporateMultitaskBench($TempBench, $corpSimSec, $corpSimTabs)
+    Write-Ok "Multitarefa Corp: Fluidez $($corpMtRes.FluidityScore)/100 | $($corpMtRes.OpsPerSec) ops/s | Jitter P95 $($corpMtRes.P95JitterMs)ms | RAM Pico $($corpMtRes.PeakRamPct)%"
+
+    $realTabsRes = [PSCustomObject]@{ Executed = $false; BrowserName = "Pulada por modo"; TabCount = 0; AllocatedMbTab = 0; BrowserRamMB = 0.0; ProcessCount = 0; PeakSysRamPct = 0.0; AvgJitterMs = 0.0; LaunchSeconds = 0.0; Summary = "Nao executado neste modo" }
+    if ($Modo -eq "Corporativo" -and -not $NoGui -and -not $SemNavegadorAbas) {
+        $realTabCnt = if ($Quick) { 6 } elseif ($TipoEstacao -eq "Desktop") { 25 } else { 18 }
+        $realTabSec = if ($Quick) { 6 } else { 16 }
+        Write-Info "Abrindo perfil isolado de navegador com $realTabCnt abas corporativas pesadas por ${realTabSec}s (nao afeta suas abas)..."
+        $realTabsRes = Invoke-RealBrowserTabsTest -WorkDir $TempBench -TabCount $realTabCnt -DurationSec $realTabSec -SystemRamGB $RamTotalGB
+        if ($realTabsRes.Executed) {
+            Write-Ok "Multi-Abas Real : $($realTabsRes.Summary)"
+        } else {
+            Write-Warn "Multi-Abas Real : $($realTabsRes.Summary)"
+        }
+    } else {
+        $realTabsRes.Summary = if ($NoGui -or $SemNavegadorAbas) { "Desativado por parametro (-NoGui / -SemNavegadorAbas)" } else { "Modo Pesado prioriza estresse bruto + FurMark 2" }
+        Write-Info "Multi-Abas Real : $($realTabsRes.Summary)"
+    }
+
     $gpu3dRes = $null
     if ($Gpu3dAvailable) {
-        $gpuSec = if ($Quick) { 5 } else { 12 }
+        $gpuSec = if ($Quick) { 5 } elseif ($isPesado) { 18 } else { 10 }
         Write-Info "Executando estresse GPU 3D DirectX adaptativo (${gpuSec}s — janela fecha sozinha)..."
         $gpu3dRes = [KitBench.Gpu3dRunner]::RunViewportBench($gpuSec)
         if ($gpu3dRes.Success) {
@@ -3528,13 +4037,13 @@ try {
         $gpu3dRes = [PSCustomObject]@{ Success = $false; RenderTier = $RenderTier; MaxFluidTriangles = 0; PeakTriangles = 0; AvgFpsAtPeak = 0; MinFrameTimeMs = 0; Notes = "Nao executado (-NoGui ou WPF indisponivel)" }
     }
 
-    # FurBench OpenGL (Estilo FurMark)
+    # FurBench OpenGL (Estilo FurMark Embutido)
     $furRes = New-Object KitBench.FurGlResult
     if (-not $NoGui -and $glProbe.Success -and $glProbe.HasShaders) {
-        $furW = if ($Quick) { 960 } else { 1280 }
-        $furH = if ($Quick) { 540 } else { 720 }
-        $furSec = if ($Quick) { 7 } else { 22 }
-        Write-Info "Executando FurBench OpenGL (Estilo FurMark ${furW}x${furH} por ${furSec}s — fecha sozinho)..."
+        $furW = if ($Quick) { 960 } elseif ($isPesado -and $TipoEstacao -eq "Desktop") { 1920 } elseif ($isPesado) { 1600 } else { 1280 }
+        $furH = if ($Quick) { 540 } elseif ($isPesado -and $TipoEstacao -eq "Desktop") { 1080 } elseif ($isPesado) { 900 } else { 720 }
+        $furSec = if ($Quick) { 6 } elseif ($isPesado) { 42 } else { 18 }
+        Write-Info "Executando FurBench OpenGL (${furW}x${furH} por ${furSec}s — janela fecha sozinha)..."
         $furRes = [KitBench.FurGlRunner]::RunFurBenchmark($furW, $furH, $furSec)
         if ($furRes.Success) {
             Write-Ok ("FurBench OpenGL : {0} | Score: {1} pts | Media: {2} FPS (Min: {3}, 1% Low: {4}) | Max Nv: {5}/10 | Reducoes: {6}" -f `
@@ -3547,51 +4056,126 @@ try {
         Write-Info "FurBench OpenGL : $($furRes.Notes)"
     }
 
-    # Deteccao opcional do FurMark oficial em ferramentas\FurMark\
-    $officialFurStatus = "Nao instalado (coberto pelo FurBench OpenGL embutido)"
+    # FurMark 2 Portatil Oficial em ferramentas\FurMark\
+    $officialFurRes = [PSCustomObject]@{
+        Available    = $false
+        Executed     = $false
+        ExePath      = ""
+        Resolution   = "-"
+        DurationSec  = 0
+        Score        = 0
+        AvgFps       = 0
+        MinFps       = 0
+        MaxFps       = 0
+        MaxTempC     = -1
+        MaxCoreClock = ""
+        MaxUsagePct  = ""
+        Renderer     = ""
+        Summary      = "Nao instalado em ferramentas\FurMark\ (execute BAIXAR_FURMARK_PORTATIL.bat; coberto pelo FurBench embutido)"
+    }
     $furExeCandidates = @(
         (Join-Path $KitRoot "ferramentas\FurMark\furmark.exe"),
         (Join-Path $KitRoot "ferramentas\FurMark\FurMark.exe")
     )
     $foundFurExe = $furExeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($foundFurExe -and -not $NoGui -and -not $Quick) {
-        try {
-            Write-Info "FurMark oficial detectado em '$foundFurExe'! Rodando benchmark 20s..."
-            $pFur = Start-Process -FilePath $foundFurExe -ArgumentList "--demo furmark-gl --width 1280 --height 720 --max-time 20000 --benchmark --no-score-box" -PassThru
-            if ($pFur.WaitForExit(35000)) {
-                $officialFurStatus = "Executado com sucesso (codigo $($pFur.ExitCode))"
-                Write-Ok "FurMark Oficial : $officialFurStatus"
-            } else {
-                try { $pFur.Kill() } catch { }
-                $officialFurStatus = "Timeout apos 35s (encerrado por seguranca)"
-                Write-Warn "FurMark Oficial : $officialFurStatus"
+    if ($foundFurExe) {
+        $officialFurRes.Available = $true
+        $officialFurRes.ExePath = $foundFurExe
+        if (-not $NoGui -and -not $SemFurMarkOficial) {
+            $fmDir = Split-Path -Parent $foundFurExe
+            $scoresCsv = Join-Path $fmDir "_scores.csv"
+            $fmLog = Join-Path $fmDir "_furmark_log.txt"
+            $beforeScoreCount = if (Test-Path $scoresCsv) { @(Get-Content $scoresCsv -ErrorAction SilentlyContinue).Count } else { 0 }
+
+            $fmW = if ($Quick) { 1280 } elseif ($isPesado) { 1920 } else { 1280 }
+            $fmH = if ($Quick) { 720 } elseif ($isPesado) { 1080 } else { 720 }
+            $fmSec = if ($Quick) { 7 } elseif ($isPesado) { 60 } else { 25 }
+            $officialFurRes.Resolution = "${fmW}x${fmH}"
+            $officialFurRes.DurationSec = $fmSec
+
+            try {
+                Write-Info "FurMark 2 Oficial detectado! Executando benchmark OpenGL ${fmW}x${fmH} por ${fmSec}s..."
+                $fmArgs = @("--demo", "furmark-gl", "--benchmark", "--width", "$fmW", "--height", "$fmH", "--max-time", "$fmSec", "--no-score-box", "--hpgfx", "1")
+                $pFur = Start-Process -FilePath $foundFurExe -WorkingDirectory $fmDir -ArgumentList $fmArgs -NoNewWindow -PassThru
+                $waitMs = ($fmSec + 35) * 1000
+                if ($pFur.WaitForExit($waitMs)) {
+                    $parsedRow = $false
+                    if (Test-Path $scoresCsv) {
+                        $afterLines = @(Get-Content $scoresCsv -ErrorAction SilentlyContinue)
+                        if ($afterLines.Count -gt $beforeScoreCount) {
+                            $lastRow = $afterLines[$afterLines.Count - 1]
+                            $cols = $lastRow.Split(',')
+                            if ($cols.Count -ge 16) {
+                                $parsedRow = $true
+                                $officialFurRes.Executed = $true
+                                $officialFurRes.Renderer = $cols[4].Trim()
+                                $tmpInt = 0
+                                if ([int]::TryParse($cols[11].Trim(), [ref]$tmpInt)) { $officialFurRes.MaxTempC = $tmpInt }
+                                if ([int]::TryParse($cols[12].Trim(), [ref]$tmpInt)) { $officialFurRes.Score = $tmpInt }
+                                if ([int]::TryParse($cols[13].Trim(), [ref]$tmpInt)) { $officialFurRes.AvgFps = $tmpInt }
+                                if ([int]::TryParse($cols[14].Trim(), [ref]$tmpInt)) { $officialFurRes.MinFps = $tmpInt }
+                                if ([int]::TryParse($cols[15].Trim(), [ref]$tmpInt)) { $officialFurRes.MaxFps = $tmpInt }
+                            }
+                        }
+                    }
+                    if (Test-Path $fmLog) {
+                        $logTxt = Get-Content $fmLog -Raw -ErrorAction SilentlyContinue
+                        if ($logTxt -match '\.max usage:\s*([^\r\n]+)') { $officialFurRes.MaxUsagePct = $Matches[1].Trim() }
+                        if ($logTxt -match '\.max core clock:\s*([^\r\n]+)') { $officialFurRes.MaxCoreClock = $Matches[1].Trim() }
+                        if (-not $parsedRow -and $logTxt -match 'SCORE\s*:\s*(\d+)') {
+                            $officialFurRes.Executed = $true
+                            $officialFurRes.Score = [int]$Matches[1]
+                            if ($logTxt -match 'FPS \(min/avg/max\)\s*:\s*(\d+)\s*/\s*(\d+)\s*/\s*(\d+)') {
+                                $officialFurRes.MinFps = [int]$Matches[1]
+                                $officialFurRes.AvgFps = [int]$Matches[2]
+                                $officialFurRes.MaxFps = [int]$Matches[3]
+                            }
+                        }
+                    }
+                    $tempTxt = if ($officialFurRes.MaxTempC -gt 0) { "$($officialFurRes.MaxTempC) C" } else { "N/D (sensor indisponivel)" }
+                    if ($officialFurRes.Executed) {
+                        $officialFurRes.Summary = "Score: $($officialFurRes.Score) pts | Media: $($officialFurRes.AvgFps) FPS (Min $($officialFurRes.MinFps) / Max $($officialFurRes.MaxFps)) | Temp GPU: $tempTxt | ${fmW}x${fmH}"
+                        Write-Ok "FurMark 2 Oficial: $($officialFurRes.Summary)"
+                    } else {
+                        $officialFurRes.Summary = "Executado (codigo $($pFur.ExitCode)), sem pontuacao gravada em _scores.csv"
+                        Write-Warn "FurMark 2 Oficial: $($officialFurRes.Summary)"
+                    }
+                } else {
+                    try { $pFur.Kill() } catch { }
+                    $officialFurRes.Summary = "Timeout apos $($fmSec + 35)s (encerrado por seguranca)"
+                    Write-Warn "FurMark 2 Oficial: $($officialFurRes.Summary)"
+                }
+            } catch {
+                $officialFurRes.Summary = "Falha ao executar FurMark 2: $($_.Exception.Message)"
+                Write-Warn "FurMark 2 Oficial: $($officialFurRes.Summary)"
             }
-        } catch {
-            $officialFurStatus = "Falha ao executar: $($_.Exception.Message)"
-            Write-Warn "FurMark Oficial : $officialFurStatus"
+        } else {
+            $officialFurRes.Summary = "Detectado em '$foundFurExe' (pulado por -NoGui / -SemFurMarkOficial)"
+            Write-Info "FurMark 2 Oficial: $($officialFurRes.Summary)"
         }
-    } elseif ($foundFurExe) {
-        $officialFurStatus = "Detectado em '$foundFurExe' (pulado em -Quick/-NoGui)"
+    } else {
+        Write-Info "FurMark 2 Oficial: $($officialFurRes.Summary)"
     }
 
     # =========================================================================
-    # 4. RAM (BANDA + LATENCIA) E DISCO INTERNO (SEQ, QD1, QD8, MISTO DB, BURST)
+    # 5. RAM (BANDA + LATENCIA) E DISCO INTERNO (SEQ, QD1, QD8, MISTO DB, BURST)
     # =========================================================================
     Write-Sec "5/8 - Testando RAM (Banda e Latencia ns) e Disco Interno ($env:TEMP)"
 
     $availMb = [int]($RamAvailBytes / 1MB)
-    $ramTestMb = if ($Quick) { 256 } else { [Math]::Min(1024, [Math]::Max(256, [int]($availMb * 0.35))) }
+    $ramCapMb = if ($isPesado) { 2048 } else { 1024 }
+    $ramTestMb = if ($Quick) { 256 } else { [Math]::Min($ramCapMb, [Math]::Max(256, [int]($availMb * 0.35))) }
     $ramTestMb = [int]([Math]::Floor($ramTestMb / 2) * 2)
-    $latSteps  = if ($Quick) { 3000000 } else { 15000000 }
+    $latSteps  = if ($Quick) { 3000000 } elseif ($isPesado) { 25000000 } else { 15000000 }
 
     Write-Info "Medindo banda da RAM ($ramTestMb MB) + latencia aleatoria DRAM ($latSteps saltos em 64 MB)..."
     $ramRes = [KitBench.Runner]::RunRamBench($ramTestMb, $latSteps)
     Write-Ok "RAM Banda/Lat   : Copy $($ramRes.CopyGBs) GB/s (R:$($ramRes.ReadGBs) / W:$($ramRes.WriteGBs)) | Latencia: $($ramRes.LatencyNs) ns"
 
-    $seqMb      = if ($Quick) { 256 } else { 1024 }
-    $randSec    = if ($Quick) { 2 } else { 4 }
-    $smallCount = if ($Quick) { 500 } else { 2500 }
-    Write-Info "Testando Disco C: Seq ${seqMb} MB, Random 4K QD1, Multi-Thread QD8, Misto 70/30 DB e $smallCount arqs pequenos..."
+    $seqMb      = if ($Quick) { 256 } elseif ($isPesado) { 2048 } else { 1024 }
+    $randSec    = if ($Quick) { 2 } elseif ($isPesado) { 6 } else { 4 }
+    $smallCount = if ($Quick) { 500 } elseif ($isPesado) { 4000 } else { 2500 }
+    Write-Info "Testando Disco C: Seq ${seqMb} MB, Random 4K QD1, Multi-Thread QD8 (${randSec}s), Misto 70/30 DB e $smallCount arqs pequenos..."
     $diskRes = [KitBench.Runner]::RunDiskBench($TempBench, $seqMb, $randSec, $smallCount)
 
     $cacheMode = if ($diskRes.UsedUnbuffered) { "Sem Cache (Win32 Direct)" } else { "WriteThrough (Fallback)" }
@@ -3606,7 +4190,7 @@ try {
     elseif ($diskRes.SeqReadMBs -ge 350 -and $diskRes.RandReadIOPS -ge 3000) { $DiskSummaryType = "SSD SATA / Bom" }
 
     # =========================================================================
-    # 5. CARGAS REAIS COM OS ARQUIVOS DO KIT
+    # 6. CARGAS REAIS COM OS ARQUIVOS DO KIT
     # =========================================================================
     Write-Sec "6/8 - Processando cargas reais com os arquivos do kit"
 
@@ -3632,23 +4216,25 @@ try {
     }
 
     # =========================================================================
-    # 6. ESTRESSE SUSTENTADO ADAPTATIVO NO TETO MAXIMO (COMPLETA OS ~5 MIN)
+    # 7. ESTRESSE SUSTENTADO ADAPTATIVO NO TETO MAXIMO (CORPORATIVO vs PESADO)
     # =========================================================================
     $elapsedSoFar = ((Get-Date) - $BenchStartTime).TotalSeconds
     $targetTotalSec = $DuracaoMinutos * 60
-    $stressSeconds = if ($Quick) { 18 } else { [Math]::Max(30, [int]($targetTotalSec - $elapsedSoFar)) }
+    $minStressSec = if ($isPesado) { 90 } else { 45 }
+    $stressSeconds = if ($Quick) { $(if ($isPesado) { 20 } else { 15 }) } else { [Math]::Max($minStressSec, [int]($targetTotalSec - $elapsedSoFar)) }
 
-    Write-Sec "7/8 - Estresse Combinado Full-System (${stressSeconds}s) — CPU + GPU + RAM + Disco"
+    Write-Sec "7/8 - Estresse Combinado Full-System ($Modo / ${stressSeconds}s) — CPU + GPU + RAM + Disco"
     $useGpuInStress = (-not $NoGui -and $glProbe.Success -and $glProbe.HasShaders)
     if ($useGpuInStress) {
-        Write-Info "Empurrando CPU + GPU OpenGL (Fur-Torus) + RAM + Disco juntos, com reducao automatica se engasgar."
+        $gpuResTxt = if ($isPesado) { "1024x600 PESADO" } else { "760x440" }
+        Write-Info "Empurrando CPU + GPU OpenGL ($gpuResTxt) + RAM + Disco juntos em malha fechada..."
     } else {
-        Write-Info "Empurrando CPU + RAM + Disco juntos, com reducao automatica se detectar engasgos/RAM/disco."
+        Write-Info "Empurrando CPU + RAM + Disco juntos em malha fechada, com reducao automatica se engasgar..."
     }
     Write-Info "----------------------------------------------------------------------------------------------------"
 
     $stressEngine = New-Object KitBench.AdaptiveStressEngine
-    $stressEngine.Start($TempBench, $RamTotalBytes, $useGpuInStress)
+    $stressEngine.Start($TempBench, $RamTotalBytes, $useGpuInStress, $isPesado)
 
     $stressSw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($stressSw.Elapsed.TotalSeconds -lt $stressSeconds) {
@@ -3680,28 +4266,89 @@ try {
         $stressSum.AvgLoadPct, $stressSum.MinLoadPct, $stressSum.ReductionsCount, $stressSum.RecoveriesCount, $stressSum.ThermalStabilityPct, $stressSum.WorstJitterMs)
 
     # =========================================================================
-    # 7. VEREDITO, GRAFICOS SVG, RELATORIO HTML (ABRE NO NAVEGADOR) E CSV
+    # 8. NOTA 0-100, CLASSIFICACAO CORPORATIVA, "AGUENTA vs NAO AGUENTA" + HTML DARK MODE
     # =========================================================================
-    Write-Sec "8/8 - Calculando veredito final e abrindo relatorio HTML"
+    Write-Sec "8/8 - Calculando notas 0-100, diagnostico corporativo e abrindo HTML Dark Mode"
 
     $TotalDurSec = [Math]::Round(((Get-Date) - $BenchStartTime).TotalSeconds, 1)
+    function Clamp100([double]$v) { return [int][Math]::Round([Math]::Min(100.0, [Math]::Max(0.0, $v)), 0) }
 
-    $normCpuSingle = [Math]::Min(100, [Math]::Round(($cpuSingle.Score / 1800.0) * 100.0, 0))
-    $normCpuMulti  = [Math]::Min(100, [Math]::Round(($cpuMulti.Score / 10000.0) * 100.0, 0))
-    $normRam       = [Math]::Min(100, [Math]::Round((($RamTotalGB / 32.0) * 55.0) + (($ramRes.CopyGBs / 35.0) * 45.0), 0))
-    $normDisk      = [Math]::Min(100, [Math]::Round((([Math]::Min($diskRes.SeqReadMBs, 3000) / 3000.0) * 40.0) + (([Math]::Min($diskRes.RandReadQd8IOPS, 60000) / 60000.0) * 60.0), 0))
-    $normSust      = [Math]::Min(100, [Math]::Round(($stressSum.AvgLoadPct * 0.65) + ($stressSum.ThermalStabilityPct * 0.35), 0))
-    $ScoreGeral    = [Math]::Round(($normCpuSingle * 0.20) + ($normCpuMulti * 0.20) + ($normRam * 0.20) + ($normDisk * 0.20) + ($normSust * 0.20), 0)
+    $refSingle = if ($TipoEstacao -eq "Desktop") { 2000.0 } else { 1700.0 }
+    $refMulti  = if ($TipoEstacao -eq "Desktop") { 12000.0 } else { 9000.0 }
+    $refGpu    = if ($TipoEstacao -eq "Desktop") { 4500.0 } else { 2500.0 }
+
+    $normCpuSingle = Clamp100 (($cpuSingle.Score / $refSingle) * 100.0)
+    $normCpuMulti  = Clamp100 (($cpuMulti.Score / $refMulti) * 100.0)
+    $normRam       = Clamp100 ((($RamTotalGB / 32.0) * 58.0) + (($ramRes.CopyGBs / 35.0) * 42.0))
+    $normDisk      = Clamp100 ((([Math]::Min($diskRes.SeqReadMBs, 3000) / 3000.0) * 38.0) + (([Math]::Min($diskRes.RandReadQd8IOPS, 60000) / 60000.0) * 42.0) + (([Math]::Min($diskRes.SmallFilesPerSec, 1500) / 1500.0) * 20.0))
+    $normSust      = Clamp100 (($stressSum.AvgLoadPct * 0.65) + ($stressSum.ThermalStabilityPct * 0.35))
+
+    $gpuRawPts = 0.0
+    if ($furRes.Success) { $gpuRawPts = $furRes.FurScore }
+    elseif ($officialFurRes.Executed) { $gpuRawPts = $officialFurRes.Score * 1.6 }
+    $normGpu = if ($HasDedicatedGpu) {
+        Clamp100 (40.0 + (($gpuRawPts / $refGpu) * 45.0) + (([Math]::Min($BestVramGB, 8.0) / 8.0) * 15.0))
+    } else {
+        Clamp100 (15.0 + ([Math]::Min(1.0, $gpuRawPts / $refGpu) * 38.0))
+    }
+
+    $fluidezEff = $corpMtRes.FluidityScore
+    if ($realTabsRes.Executed) {
+        $realTabFlu = Clamp100 (96.0 - ([Math]::Max(0.0, $realTabsRes.AvgJitterMs - 20.0) * 0.65) - ([Math]::Max(0.0, $realTabsRes.PeakSysRamPct - 82.0) * 2.0))
+        $fluidezEff = [Math]::Round(($corpMtRes.FluidityScore * 0.65) + ($realTabFlu * 0.35), 0)
+    }
+
+    $ScoreCorporativo = Clamp100 (($normCpuSingle * 0.22) + ($normRam * 0.25) + ($normDisk * 0.22) + ($fluidezEff * 0.18) + ($normSust * 0.13))
+    $ScoreGeral = if ($isPesado) {
+        Clamp100 (($normCpuSingle * 0.17) + ($normCpuMulti * 0.20) + ($normRam * 0.17) + ($normDisk * 0.18) + ($normGpu * 0.14) + ($normSust * 0.14))
+    } else {
+        Clamp100 (($normCpuSingle * 0.18) + ($normCpuMulti * 0.16) + ($normRam * 0.22) + ($normDisk * 0.20) + ($fluidezEff * 0.12) + ($normSust * 0.12))
+    }
+
+    $ClasseNota = if ($ScoreGeral -ge 90) { "CLASSE A+ (Workstation / Elite)" }
+        elseif ($ScoreGeral -ge 75) { "CLASSE A (Excelente p/ Corporativo)" }
+        elseif ($ScoreGeral -ge 60) { "CLASSE B (Boa c/ Ressalvas)" }
+        elseif ($ScoreGeral -ge 40) { "CLASSE C (Uso Basico / Limitada)" }
+        else { "CLASSE D (Inadequada / Gargalos Severos)" }
 
     $IsHddSlow = ($diskRes.RandReadIOPS -lt 700 -or $diskRes.SeqReadMBs -lt 220)
+    if ($IsHddSlow) {
+        $ScoreCorporativo = [Math]::Min(54, $ScoreCorporativo)
+        $ScoreGeral = [Math]::Min(54, $ScoreGeral)
+        $ClasseNota = "CLASSE C (Gargalo Critico de Disco)"
+    }
+
+    # Notas 0-100 para os 6 usos corporativos
+    $UseScoreAdmin = Clamp100 (($normCpuSingle * 0.25) + ($normDisk * 0.28) + ([Math]::Min(100.0, ($RamTotalGB / 8.0) * 85.0) * 0.25) + ($fluidezEff * 0.22))
+    $UseScoreCorpMulti = Clamp100 (($normCpuSingle * 0.20) + ($normCpuMulti * 0.15) + ([Math]::Min(100.0, ($RamTotalGB / 16.0) * 95.0) * 0.28) + ($normDisk * 0.17) + ($fluidezEff * 0.20))
+    $UseScoreBi = Clamp100 (($normCpuSingle * 0.30) + ($normCpuMulti * 0.22) + ([Math]::Min(100.0, ($RamTotalGB / 16.0) * 92.0) * 0.28) + ($normDisk * 0.20))
+    $UseScoreDesign = Clamp100 (($normCpuMulti * 0.22) + (([Math]::Min($imgRes.MegaPixelsPerSec, 180.0) / 180.0 * 100.0) * 0.18) + ($normGpu * 0.28) + ([Math]::Min(100.0, ($RamTotalGB / 32.0) * 100.0) * 0.18) + (([Math]::Min($diskRes.SeqReadMBs, 2500.0) / 2500.0 * 100.0) * 0.14))
+    if (-not $HasDedicatedGpu) { $UseScoreDesign = [Math]::Min(72, $UseScoreDesign) }
+    $UseScoreCad = Clamp100 (($normGpu * 0.42) + ($normCpuSingle * 0.20) + ([Math]::Min(100.0, ($RamTotalGB / 32.0) * 100.0) * 0.18) + ($normDisk * 0.10) + ($normSust * 0.10))
+    if (-not $HasDedicatedGpu) { $UseScoreCad = [Math]::Min(48, $UseScoreCad) }
+    $UseScoreDev = Clamp100 (($normCpuMulti * 0.28) + ($normDisk * 0.32) + ([Math]::Min(100.0, ($RamTotalGB / 24.0) * 100.0) * 0.24) + ($normSust * 0.16))
+
+    function New-UsoTier($nome, [int]$nota, $descUso) {
+        $st = if ($nota -ge 75) { "EXCELENTE" } elseif ($nota -ge 60) { "ATENDE c/ RESSALVAS" } else { "NAO INDICADO" }
+        $cor = if ($nota -ge 75) { "#22C55E" } elseif ($nota -ge 60) { "#F59E0B" } else { "#EF4444" }
+        return [PSCustomObject]@{ Nome = $nome; Nota = $nota; Status = $st; Cor = $cor; Descricao = $descUso }
+    }
+    $UsosCorporativos = @(
+        (New-UsoTier "Administrativo, Pacote Office & Reunioes" $UseScoreAdmin "Word, Outlook, Teams/Zoom e ate 15 abas simultaneas."),
+        (New-UsoTier "Corporativo Pesado Multitarefa (25-35 Abas)" $UseScoreCorpMulti "Navegador cheio de sistemas web + ERP + Excel + Reuniao ao mesmo tempo."),
+        (New-UsoTier "Financeiro, Controladoria & BI" $UseScoreBi "Planilhas de 250k+ linhas com VLOOKUP/SUMIFS e Power BI pesado."),
+        (New-UsoTier "Design, Fotografia & Video 4K" $UseScoreDesign "Photoshop 96MP, Illustrator 100k vetores, PDFs pesados e Premiere/Resolve 4K."),
+        (New-UsoTier "Engenharia 3D, Arquitetura & CAD" $UseScoreCad "AutoCAD, Revit, SketchUp e Blender com viewport 3D em tempo real."),
+        (New-UsoTier "Dev, TI, Containers & Bancos de Dados" $UseScoreDev "VS Code, builds pesados, 15k arquivos, SQLite/PostgreSQL e Docker.")
+    )
 
     function Avaliar-Perfil($nome, $problemasCriticos, $ressalvas, $okMsg) {
         if ($problemasCriticos.Count -gt 0) {
-            return [PSCustomObject]@{ Perfil = $nome; Status = "REPROVADA"; Cor = "#DC2626"; Motivo = ($problemasCriticos -join " | ") }
+            return [PSCustomObject]@{ Perfil = $nome; Status = "REPROVADA"; Cor = "#EF4444"; Motivo = ($problemasCriticos -join " | ") }
         } elseif ($ressalvas.Count -gt 0) {
-            return [PSCustomObject]@{ Perfil = $nome; Status = "COM RESSALVAS"; Cor = "#D97706"; Motivo = ($ressalvas -join " | ") }
+            return [PSCustomObject]@{ Perfil = $nome; Status = "COM RESSALVAS"; Cor = "#F59E0B"; Motivo = ($ressalvas -join " | ") }
         } else {
-            return [PSCustomObject]@{ Perfil = $nome; Status = "APROVADA"; Cor = "#16A34A"; Motivo = $okMsg }
+            return [PSCustomObject]@{ Perfil = $nome; Status = "APROVADA"; Cor = "#22C55E"; Motivo = $okMsg }
         }
     }
 
@@ -3721,8 +4368,8 @@ try {
     elseif ($RamTotalGB -lt 15.0) { $res2 += "RAM de $RamTotalGB GB limita camadas pesadas e edicao 4K simultanea (ideal 32 GB)" }
     if ($IsHddSlow) { $crit2 += "Disco lento ($($diskRes.SeqReadMBs) MB/s) causa engasgos graves em video 4K e scratch disk" }
     elseif ($diskRes.SeqReadMBs -lt 450) { $res2 += "Leitura sequencial ($($diskRes.SeqReadMBs) MB/s) justa para 4K de alto bitrate" }
-    if ($PrimaryGpuName -eq "Nao identificada") { $res2 += "GPU nao detectada via WMI/Registro: confirme se ha GPU dedicada para 4K/efeitos" }
-    elseif (-not $HasDedicatedGpu) { $res2 += "Sem GPU dedicada ($PrimaryGpuName): exportacao 4K e filtros GPU serao bem mais lentos" }
+    if ($PrimaryGpuName -eq "Nao identificada") { $res2 += "GPU nao detectada: confirme se ha GPU dedicada para aceleracao 4K/efeitos" }
+    elseif (-not $HasDedicatedGpu) { $res2 += "Sem GPU dedicada ($PrimaryGpuName): exportacao 4K e efeitos pesados rodam mais lentos" }
     elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res2 += "VRAM limitada (~$BestVramGB GB) para efeitos 4K pesados" }
     if ($furRes.Success -and $furRes.FurScore -lt 350) { $res2 += "GPU OpenGL modesta ($($furRes.FurScore) pts FurBench): edicao 4K com efeitos pesados pode engasgar" }
     if ($imgRes.MegaPixelsPerSec -lt 25) { $res2 += "Filtros de imagem em CPU modestos ($($imgRes.MegaPixelsPerSec) MP/s)" }
@@ -3731,8 +4378,8 @@ try {
 
     # Perfil 3: 3D, Arquitetura e CAD
     $crit3 = @(); $res3 = @()
-    if ($PrimaryGpuName -eq "Nao identificada") { $res3 += "GPU nao detectada via WMI/Registro/OpenGL: confirme manualmente se ha placa dedicada para 3D/CAD" }
-    elseif (-not $HasDedicatedGpu) { $crit3 += "Sem GPU dedicada ($PrimaryGpuName): viewports 3D/Revit/Blender vao sofrer" }
+    if ($PrimaryGpuName -eq "Nao identificada") { $res3 += "GPU nao detectada: confirme manualmente se ha placa dedicada para 3D/CAD" }
+    elseif (-not $HasDedicatedGpu) { $crit3 += "Sem GPU dedicada ($PrimaryGpuName): viewports 3D/Revit/Blender pesados vao sofrer" }
     elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res3 += "VRAM de ~$BestVramGB GB e apertada para cenas 3D grandes (ideal >= 6 GB)" }
     if ($furRes.Success -and ($furRes.MaxLevel -le 3 -or $furRes.FurScore -lt 450)) {
         $res3 += "Desempenho de shader GPU modesto ($($furRes.AvgFps) FPS medio no nivel $($furRes.MaxLevel)/10 do FurBench)"
@@ -3757,7 +4404,97 @@ try {
     $p4 = Avaliar-Perfil "Dev, Bancos e Compactacao (VS Code, SQLite, ZIP)" $crit4 $res4 "Otima agilidade para compilacao, bancos de dados, logs e milhares de arquivos."
 
     $Perfis = @($p1, $p2, $p3, $p4)
-    Write-Host "`n  --- VEREDITO FINAL (Score Geral: $ScoreGeral / 100 | Teto Sustentavel: $($stressSum.AvgLoadPct)%) ---" -ForegroundColor White
+
+    # Gera texto claro de "Para qual uso corporativo fica boa", "O que VAI aguentar", "O que NAO VAI aguentar" e Recomendacoes TI
+    $usosAprovados = @($UsosCorporativos | Where-Object { $_.Nota -ge 75 } | ForEach-Object { "$($_.Nome) ($($_.Nota)/100)" })
+    $usosRessalvas = @($UsosCorporativos | Where-Object { $_.Nota -ge 60 -and $_.Nota -lt 75 } | ForEach-Object { "$($_.Nome) ($($_.Nota)/100)" })
+    $ResumoUsoCorporativo = if ($usosAprovados.Count -ge 5) {
+        "Estacao $TipoEstacao altamente recomendada para uso corporativo completo e cargas exigentes ($($usosAprovados -join '; ')). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)."
+    } elseif ($usosAprovados.Count -ge 2) {
+        "Estacao $TipoEstacao muito bem indicada para: $($usosAprovados -join ', '). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)." + $(if ($usosRessalvas.Count -gt 0) { " Opera com ressalvas em: $($usosRessalvas -join ', ')." } else { "" })
+    } elseif ($UseScoreAdmin -ge 65) {
+        "Estacao $TipoEstacao indicada principalmente para trabalho de escritorio, sistemas web e rotinas administrativas ($UseScoreAdmin/100), com limitacoes em cargas pesadas."
+    } else {
+        "Estacao $TipoEstacao com desempenho abaixo do padrao corporativo recomendado ($ScoreCorporativo/100) — requer ajustes/upgrade antes de ir para producao."
+    }
+
+    $ListaVaiAguentar = New-Object System.Collections.Generic.List[string]
+    $ListaNaoVaiAguentar = New-Object System.Collections.Generic.List[string]
+    $ListaRecomendacoesTI = New-Object System.Collections.Generic.List[string]
+
+    if ($corpMtRes.FluidityScore -ge 75 -and $RamTotalGB -ge 15.0) {
+        $ListaVaiAguentar.Add("Trabalho corporativo intenso com 25 a 35+ abas abertas, sistemas ERP/CRM em nuvem, Teams/Meet em Full HD e planilhas abertas simultaneamente sem engasgar (Fluidez $($corpMtRes.FluidityScore)/100, $RamTotalGB GB RAM).")
+    } elseif ($UseScoreAdmin -ge 65) {
+        $ListaVaiAguentar.Add("Rotina de escritorio (Pacote Office, navegacao com ~15 abas, e-mail, ERP web e videochamadas) com boa resposta.")
+    }
+    if ($p1.Status -eq "APROVADA") {
+        $ListaVaiAguentar.Add("Planilhas financeiras gigantes (250 mil+ linhas, VLOOKUP/SUMIFS) e bases Power BI / CSV de 2 milhoes de linhas sem travamentos (CPU Single $($cpuSingle.Score) pts).")
+    }
+    if ($p4.Status -eq "APROVADA") {
+        $ListaVaiAguentar.Add("Desenvolvimento de software, Git, pacotes com milhares de arquivos pequenos ($($diskRes.SmallFilesPerSec) arqs/s) e consultas SQL pesadas ($($diskRes.MixedDbIOPS) IOPS mistos em $DiskSummaryType).")
+    }
+    if ($p2.Status -eq "APROVADA") {
+        $ListaVaiAguentar.Add("Edicao de imagens de alta resolucao (96 MP), PDFs pesados e edicao de video 4K com agilidade (Leitura $($diskRes.SeqReadMBs) MB/s, CPU Multi $($cpuMulti.Score) pts).")
+    } elseif ($HasDedicatedGpu -eq $false -and $cpuMulti.Score -ge 4500 -and $RamTotalGB -ge 15.0 -and -not $IsHddSlow) {
+        $ListaVaiAguentar.Add("Edicao moderada de fotos no Photoshop, arte vetorial e cortes simples de video (limitado apenas em efeitos 3D/GPU acelerados).")
+    }
+    if ($p3.Status -eq "APROVADA") {
+        $ListaVaiAguentar.Add("Projetos 3D, AutoCAD, Revit e Blender complexos com boa fluidez de GPU ($PrimaryGpuName).")
+    }
+    if ($stressSum.AvgLoadPct -ge 85 -and $stressSum.ThermalStabilityPct -ge 82) {
+        $ListaVaiAguentar.Add("Longas jornadas sob estresse continuo sem desligar ou perder desempenho severo (Teto sustentavel medio de $($stressSum.AvgLoadPct)% e estabilidade termica de $($stressSum.ThermalStabilityPct)%).")
+    }
+    if ($ListaVaiAguentar.Count -eq 0) {
+        $ListaVaiAguentar.Add("Apenas tarefas basicas leves (navegacao simples com poucas abas, edicao de textos e planilhas pequenas).")
+    }
+
+    # O que NAO VAI AGUENTAR / Limitacoes
+    if ($IsHddSlow) {
+        $ListaNaoVaiAguentar.Add("Abertura rapida do sistema, planilhas pesadas, builds ou projetos com muitos arquivos pequenos: o disco atual ($DiskSummaryType, $($diskRes.RandReadIOPS) IOPS / $($diskRes.SeqReadMBs) MB/s) cria fila e congelamentos.")
+        $ListaRecomendacoesTI.Add("Substituir o disco por SSD NVMe ou SSD SATA de boa qualidade (maior ganho imediato de agilidade).")
+    }
+    if ($RamTotalGB -lt 7.5) {
+        $ListaNaoVaiAguentar.Add("Navegador com muitas abas (15+), Power BI, Excel pesado, Docker/VMs ou Photoshop: com apenas $RamTotalGB GB de RAM o Windows começa a jogar memoria para o disco e trava.")
+        $ListaRecomendacoesTI.Add("Expandir memoria RAM para no minimo 16 GB (ou 32 GB para Design/Dev/BI).")
+    } elseif ($RamTotalGB -lt 15.0) {
+        $ListaNaoVaiAguentar.Add("Uso simultaneo extremo de 30+ abas + Docker/VM + Photoshop/Premiere 4K: $RamTotalGB GB de RAM chegam perto do limite nesses cenarios.")
+        $ListaRecomendacoesTI.Add("Considerar upgrade para 16 GB ou 32 GB se a maquina for para Engenharia, Design ou Dev.")
+    }
+    if (-not $HasDedicatedGpu) {
+        $ListaNaoVaiAguentar.Add("Modelagem 3D pesada (Revit, Blender, 3ds Max, render GPU) e edicao de video 4K cheia de efeitos/LUTs em tempo real: depende de grafico integrado ($PrimaryGpuName) e memoria compartilhada.")
+        if ($TipoEstacao -eq "Desktop") {
+            $ListaRecomendacoesTI.Add("Se for para 3D/CAD ou Video 4K, instalar placa de video dedicada (ex.: RTX/GTX/Radeon Pro >= 6 GB VRAM).")
+        } else {
+            $ListaRecomendacoesTI.Add("Direcionar este notebook para Corporativo/BI/Dev; para 3D/CAD ou 4K pesado, escolher modelo Workstation com GPU dedicada.")
+        }
+    } elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) {
+        $ListaNaoVaiAguentar.Add("Cenas 3D muito densas (>1M triangulos com texturas pesadas) e timelines 4K complexas por ter apenas ~$BestVramGB GB de VRAM.")
+    }
+    if ($furRes.Success -and $furRes.FurScore -lt 380) {
+        $ListaNaoVaiAguentar.Add("Viewport 3D exigente ou shaders OpenGL pesados (pontuacao FurBench $($furRes.FurScore) pts / media $($furRes.AvgFps) FPS).")
+    }
+    if ($stressSum.ThermalStabilityPct -lt 78 -or $stressSum.AvgLoadPct -lt 68) {
+        $ListaNaoVaiAguentar.Add("Carga maxima continua por muito tempo sem perda de clock: houve recuo para $($stressSum.AvgLoadPct)% (estabilidade termica $($stressSum.ThermalStabilityPct)%), indicando superaquecimento ou limite de energia.")
+        $ListaRecomendacoesTI.Add("Verificar refrigeracao, limpeza de cooler/pasta termica e testar sempre conectado ao carregador original.")
+    }
+    if ($NaBateria) {
+        $ListaNaoVaiAguentar.Add("Desempenho pleno fora da tomada: este teste rodou na BATERIA ($StatusBateria), onde o Windows reduz frequencia de CPU e GPU.")
+        $ListaRecomendacoesTI.Add("Repetir a homologacao conectado na tomada (AC) para medir o teto real.")
+    }
+    if ($IsPowerSaver) {
+        $ListaNaoVaiAguentar.Add("Maximo rendimento com o plano atual '$PowerPlan' ativo.")
+        $ListaRecomendacoesTI.Add("Manter o plano de energia em Alto Desempenho / Melhor Desempenho na tomada.")
+    }
+    if ($ListaNaoVaiAguentar.Count -eq 0) {
+        $ListaNaoVaiAguentar.Add("Nenhuma limitacao critica encontrada para os perfis corporativos avaliados — passou nos testes sem gargalos graves.")
+    }
+    if ($ListaRecomendacoesTI.Count -eq 0) {
+        $ListaRecomendacoesTI.Add("Equipamento equilibrado e pronto para implantacao imediata na empresa dentro dos perfis aprovados.")
+    }
+
+    Write-Host ("`n  --- VEREDITO FURYBENCH PRO ({0} / {1}) ---" -f $TipoEstacao, $Modo) -ForegroundColor White
+    Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
+        $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
     foreach ($pf in $Perfis) {
         $fg = if ($pf.Status -eq "APROVADA") { "Green" } elseif ($pf.Status -eq "COM RESSALVAS") { "Yellow" } else { "Red" }
         Write-Host ("  [{0,-13}] {1}" -f $pf.Status, $pf.Perfil) -ForegroundColor $fg
@@ -3772,16 +4509,16 @@ try {
         [System.IO.File]::WriteAllText($probe, "ok")
         Remove-Item $probe -Force
     } catch {
-        $OutDir = Join-Path $env:USERPROFILE "Desktop\Resultados_Teste_Maquinas"
+        $OutDir = Join-Path $env:USERPROFILE "Desktop\Resultados_FURYBENCH"
         New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
         Write-Warn "Sem permissao para gravar em '$ResDir'. Salvando em '$OutDir'."
     }
 
     $Stamp = $DataHora.ToString("yyyyMMdd_HHmmss")
-    $HtmlPath = Join-Path $OutDir ("relatorio_{0}_{1}.html" -f $Hostname, $Stamp)
+    $HtmlPath = Join-Path $OutDir ("relatorio_{0}_{1}_{2}_{3}.html" -f $Hostname, $TipoEstacao.ToLower(), $Modo.ToLower(), $Stamp)
     $CsvOutPath = Join-Path $OutDir "comparativo_maquinas.csv"
 
-    # Constroi graficos SVG offline com CultureInfo::InvariantCulture (ponto decimal obrigatorio!)
+    # Constroi graficos SVG Dark Mode com CultureInfo::InvariantCulture (ponto decimal obrigatorio!)
     $svgW = 960.0; $svgH = 220.0; $padL = 44.0; $padR = 16.0; $padT = 16.0; $padB = 28.0
     $plotW = $svgW - $padL - $padR; $plotH = $svgH - $padT - $padB
     $samples = $stressSum.Samples
@@ -3809,7 +4546,7 @@ try {
         $ptsRam.Add("$xStr,$(Fmt-Inv $yRam 1)")
 
         if ($s.MaxJitterMs -gt 140.0) {
-            $colDot = if ($s.MaxJitterMs -gt 300.0) { "#DC2626" } else { "#D97706" }
+            $colDot = if ($s.MaxJitterMs -gt 300.0) { "#EF4444" } else { "#F59E0B" }
             $jitterDots += "<circle cx='$xStr' cy='$(Fmt-Inv $yCpu 1)' r='4.5' fill='$colDot'><title>$(Fmt-Inv $s.ElapsedSec 0)s: Jitter $(Fmt-Inv $s.MaxJitterMs 0)ms</title></circle>"
         }
     }
@@ -3820,39 +4557,77 @@ try {
     $yBot = Fmt-Inv ($padT + $plotH) 1
 
     $svgChart1 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
-  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#CBD5E1" stroke-dasharray="4,4" stroke-width="1"/>
-  <text x="8" y="22" font-size="11" fill="#64748B">100%</text>
-  <text x="14" y="$y50" font-size="11" fill="#64748B">50%</text>
-  <text x="20" y="$yBot" font-size="11" fill="#64748B">0%</text>
-  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
-  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $maxElapsed 0)s</text>
-  <polyline fill="none" stroke="#2563EB" stroke-width="2.5" points="$($ptsLoad -join ' ')"/>
-  <polyline fill="none" stroke="#16A34A" stroke-width="2" stroke-dasharray="5,3" points="$($ptsThr -join ' ')"/>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#1E293B" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="8" y="22" font-size="11" fill="#94A3B8">100%</text>
+  <text x="14" y="$y50" font-size="11" fill="#94A3B8">50%</text>
+  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0%</text>
+  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
+  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#38BDF8" stroke-width="2.5" points="$($ptsLoad -join ' ')"/>
+  <polyline fill="none" stroke="#22C55E" stroke-width="2" stroke-dasharray="5,3" points="$($ptsThr -join ' ')"/>
 </svg>
 "@
 
     $svgChart2 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
   <line x1="44" y1="$y85" x2="$xEnd" y2="$y85" stroke="#EF4444" stroke-dasharray="5,4" stroke-width="1"/>
-  <text x="8" y="22" font-size="11" fill="#64748B">100%</text>
-  <text x="14" y="$y85" font-size="11" fill="#EF4444">85%</text>
-  <text x="20" y="$yBot" font-size="11" fill="#64748B">0%</text>
-  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
-  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $maxElapsed 0)s</text>
-  <polyline fill="none" stroke="#0EA5E9" stroke-width="2.2" points="$($ptsCpu -join ' ')"/>
-  <polyline fill="none" stroke="#9333EA" stroke-width="2.2" points="$($ptsRam -join ' ')"/>
+  <text x="8" y="22" font-size="11" fill="#94A3B8">100%</text>
+  <text x="14" y="$y85" font-size="11" fill="#F87171">85%</text>
+  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0%</text>
+  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
+  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#38BDF8" stroke-width="2.2" points="$($ptsCpu -join ' ')"/>
+  <polyline fill="none" stroke="#C084FC" stroke-width="2.2" points="$($ptsRam -join ' ')"/>
   $jitterDots
 </svg>
 "@
 
+    $gaugeColor = if ($ScoreGeral -ge 75) { "#22C55E" } elseif ($ScoreGeral -ge 60) { "#F59E0B" } else { "#EF4444" }
+    $circum = 2.0 * [Math]::PI * 44.0
+    $dashFill = Fmt-Inv ($circum * ($ScoreGeral / 100.0)) 1
+    $dashTotal = Fmt-Inv $circum 1
+    $svgGauge = @"
+<svg width="112" height="112" viewBox="0 0 112 112">
+  <circle cx="56" cy="56" r="44" fill="none" stroke="#1E293B" stroke-width="10"/>
+  <circle cx="56" cy="56" r="44" fill="none" stroke="$gaugeColor" stroke-width="10" stroke-linecap="round"
+    stroke-dasharray="$dashFill $dashTotal" transform="rotate(-90 56 56)"/>
+  <text x="56" y="55" text-anchor="middle" font-size="26" font-weight="800" fill="#F8FAFC">$ScoreGeral</text>
+  <text x="56" y="73" text-anchor="middle" font-size="10.5" fill="#94A3B8">NOTA / 100</text>
+</svg>
+"@
+
+    $usosHtml = ""
+    foreach ($u in $UsosCorporativos) {
+        $uBg = if ($u.Nota -ge 75) { "rgba(34,197,94,0.14)" } elseif ($u.Nota -ge 60) { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
+        $usosHtml += @"
+        <div class="uso-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <strong style="color:#F1F5F9;font-size:13.5px;">$([System.Net.WebUtility]::HtmlEncode($u.Nome))</strong>
+              <div style="font-size:12px;color:#94A3B8;margin-top:2px;">$([System.Net.WebUtility]::HtmlEncode($u.Descricao))</div>
+            </div>
+            <div style="text-align:right;white-space:nowrap;">
+              <span style="font-size:18px;font-weight:800;color:$($u.Cor);">$($u.Nota)</span><span style="font-size:11px;color:#64748B;">/100</span><br>
+              <span class="badge" style="background:$uBg;color:$($u.Cor);font-size:10.5px;">$($u.Status)</span>
+            </div>
+          </div>
+          <div class="bar-wrap" style="margin-top:8px;"><div class="bar-fill" style="width:$(Fmt-Inv $u.Nota 0)%;background:$($u.Cor);"></div></div>
+        </div>
+"@
+    }
+
+    $vaiHtml = ($ListaVaiAguentar | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
+    $naoVaiHtml = ($ListaNaoVaiAguentar | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
+    $recHtml = ($ListaRecomendacoesTI | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
+
     $perfisHtml = ""
     foreach ($pf in $Perfis) {
-        $badgeBg = if ($pf.Status -eq "APROVADA") { "#DCFCE7" } elseif ($pf.Status -eq "COM RESSALVAS") { "#FEF3C7" } else { "#FEE2E2" }
+        $badgeBg = if ($pf.Status -eq "APROVADA") { "rgba(34,197,94,0.14)" } elseif ($pf.Status -eq "COM RESSALVAS") { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
         $perfisHtml += @"
         <tr>
           <td><strong>$([System.Net.WebUtility]::HtmlEncode($pf.Perfil))</strong></td>
@@ -3862,24 +4637,18 @@ try {
 "@
     }
 
-    $eventsHtml = ""
-    foreach ($ev in $stressSum.Events) {
-        $eventsHtml += "<li>$([System.Net.WebUtility]::HtmlEncode($ev))</li>`n"
-    }
-    $bottlenecksHtml = ""
-    foreach ($bn in $stressSum.Bottlenecks) {
-        $bottlenecksHtml += "<li>$([System.Net.WebUtility]::HtmlEncode($bn))</li>`n"
-    }
+    $eventsHtml = ($stressSum.Events | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
+    $bottlenecksHtml = ($stressSum.Bottlenecks | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
 
-    $adaptBannerClass = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 95) { "alert-ok" } else { "alert-warn" }
-    $adaptBannerTitle = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 95) {
-        "Maquina segurou 100% do estresse continuo sem recuar a carga!"
+    $adaptBannerClass = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 90) { "alert-ok" } else { "alert-warn" }
+    $adaptBannerTitle = if ($stressSum.ReductionsCount -eq 0 -and $stressSum.AvgLoadPct -ge 90) {
+        "Maquina segurou o estresse continuo ($Modo) com $($stressSum.AvgLoadPct)% de carga sem recuar!"
     } else {
         "Motor adaptativo reduziu a carga $($stressSum.ReductionsCount) vez(es) para manter a maquina no teto sustentavel ($($stressSum.AvgLoadPct)% medio, minimo $($stressSum.MinLoadPct)%)."
     }
 
-    $pwrAlertHtml = if ($IsPowerSaver) {
-        "<div class='alert-warn'><strong>Atencao ao Plano de Energia:</strong> A maquina estava no modo <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlan))</strong>, o que capa o desempenho do processador. Troque para Equilibrado ou Alto Desempenho e reteste.</div>"
+    $pwrAlertHtml = if ($IsPowerSaver -or $NaBateria) {
+        "<div class='alert-warn'><strong>Alerta de Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlan))</strong>. Conecte na tomada em Alto Desempenho para o maximo real.</div>"
     } else { "" }
 
     $gpu3dSummaryTxt = if ($gpu3dRes.Success) {
@@ -3890,10 +4659,10 @@ try {
 
     $svgChart3 = ""
     $furHtml = ""
-    if ($furRes.Success) {
-        $furSmps = $furRes.Samples
-        $fnPts = $furSmps.Count
-        if ($fnPts -ge 1) {
+    if ($furRes.Success -or $officialFurRes.Executed) {
+        if ($furRes.Success -and $furRes.Samples.Count -ge 1) {
+            $furSmps = $furRes.Samples
+            $fnPts = $furSmps.Count
             $fMaxSec = [Math]::Max(1.0, [double]$furSmps[$fnPts - 1].ElapsedSec)
             $fMaxFps = 60.0
             foreach ($fs in $furSmps) { if ($fs.Fps -gt $fMaxFps) { $fMaxFps = [double]$fs.Fps } }
@@ -3910,35 +4679,31 @@ try {
                 $ptsFurLvl.Add("$fxStr,$(Fmt-Inv $fyLvl 1)")
             }
             $svgChart3 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#F8FAFC;border-radius:8px;border:1px solid #E2E8F0;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#94A3B8" stroke-width="1"/>
-  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#CBD5E1" stroke-dasharray="4,4" stroke-width="1"/>
-  <text x="4" y="22" font-size="11" fill="#64748B">$(Fmt-Inv $fMaxFps 0) FPS</text>
-  <text x="6" y="$y50" font-size="11" fill="#64748B">$(Fmt-Inv ($fMaxFps/2) 0)</text>
-  <text x="20" y="$yBot" font-size="11" fill="#64748B">0</text>
-  <text x="46" y="210" font-size="11" fill="#64748B">0s</text>
-  <text x="895" y="210" font-size="11" fill="#64748B">$(Fmt-Inv $fMaxSec 0)s</text>
-  <polyline fill="none" stroke="#EA580C" stroke-width="2.5" points="$($ptsFurFps -join ' ')"/>
-  <polyline fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="5,3" points="$($ptsFurLvl -join ' ')"/>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#1E293B" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="4" y="22" font-size="11" fill="#94A3B8">$(Fmt-Inv $fMaxFps 0) FPS</text>
+  <text x="6" y="$y50" font-size="11" fill="#94A3B8">$(Fmt-Inv ($fMaxFps/2) 0)</text>
+  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0</text>
+  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
+  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $fMaxSec 0)s</text>
+  <polyline fill="none" stroke="#FB923C" stroke-width="2.5" points="$($ptsFurFps -join ' ')"/>
+  <polyline fill="none" stroke="#38BDF8" stroke-width="2" stroke-dasharray="5,3" points="$($ptsFurLvl -join ' ')"/>
 </svg>
 "@
         }
+        $furChartLegend = if ($svgChart3) {
+            "<div class='legend'><span class='dot' style='background:#FB923C;'></span><strong>FPS OpenGL Real</strong> &nbsp;&nbsp;<span class='dot' style='background:#38BDF8;'></span><strong>Nivel Adaptativo do Shader (1..10)</strong></div>$svgChart3"
+        } else { "" }
         $furHtml = @"
   <div class="card">
-    <h2>FurBench OpenGL — Estresse GPU Estilo FurMark (Shader Fur-Torus 3D)</h2>
-    <p style="margin:0 0 10px 0;font-size:13.5px;color:#334155;">
-      <strong>Renderer OpenGL:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) (OpenGL $([System.Net.WebUtility]::HtmlEncode($furRes.GlVersion))) &nbsp;|&nbsp;
-      <strong>Score:</strong> $($furRes.FurScore) pts &nbsp;|&nbsp;
-      <strong>Media:</strong> $($furRes.AvgFps) FPS (Min: $($furRes.MinFps) | 1% Low: $($furRes.P1LowFps) | Max: $($furRes.MaxFps)) &nbsp;|&nbsp;
-      <strong>Shader Max:</strong> Nivel $($furRes.MaxLevel)/10 | <strong>Estab. Termica GPU:</strong> $($furRes.GpuThermalStabilityPct)% | <strong>Reducoes:</strong> $($furRes.Reductions)<br>
-      <strong>FurMark Oficial Opcional:</strong> $([System.Net.WebUtility]::HtmlEncode($officialFurStatus))
+    <h2>FurMark 2 Oficial &amp; FurBench OpenGL — Estresse Grafico GPU</h2>
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#CBD5E1;line-height:1.6;">
+      <strong>FurMark 2 Oficial (Geeks3D):</strong> $([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))<br>
+      $(if ($furRes.Success) { "<strong>FurBench Embutido:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) ($($furRes.Width)x$($furRes.Height)) | Score: <strong>$($furRes.FurScore) pts</strong> | Media: <strong>$($furRes.AvgFps) FPS</strong> (Min $($furRes.MinFps) / 1% Low $($furRes.P1LowFps) / Max $($furRes.MaxFps)) | Shader Max: Nv $($furRes.MaxLevel)/10 | Estab. Termica: $($furRes.GpuThermalStabilityPct)%" } else { "<strong>FurBench Embutido:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Notes))" })
     </p>
-    <div class="legend">
-      <span class="dot" style="background:#EA580C;"></span><strong>FPS OpenGL Real</strong> &nbsp;&nbsp;
-      <span class="dot" style="background:#2563EB;"></span><strong>Nivel Adaptativo do Shader (escala 1..10)</strong>
-    </div>
-    $svgChart3
+    $furChartLegend
   </div>
 "@
     }
@@ -3971,91 +4736,132 @@ try {
 "@
     }
 
+    $stBadgeColor = if ($TipoEstacao -eq "Desktop") { "#38BDF8" } else { "#A78BFA" }
+    $mdBadgeColor = if ($Modo -eq "Pesado") { "#F97316" } else { "#22C55E" }
+
     $htmlContent = @"
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Relatorio Completo - $Hostname</title>
+<title>FURYBENCH PRO - $Hostname ($TipoEstacao / $Modo)</title>
 <style>
-  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #F1F5F9; color: #0F172A; margin: 0; padding: 24px; }
-  .wrap { max-width: 1120px; margin: 0 auto; }
-  .header { background: linear-gradient(135deg, #0F172A, #1E3A8A); color: #fff; padding: 24px 28px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
-  .header h1 { margin: 0 0 6px 0; font-size: 24px; }
-  .header .sub { opacity: 0.88; font-size: 13px; line-height: 1.5; }
-  .kpi-row { display: flex; gap: 12px; }
-  .score-box { text-align: center; background: rgba(255,255,255,0.13); padding: 12px 18px; border-radius: 10px; min-width: 115px; }
-  .score-num { font-size: 32px; font-weight: 700; line-height: 1; }
-  .score-lbl { font-size: 11px; opacity: 0.9; margin-top: 5px; letter-spacing: .4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .card { background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 1px 4px rgba(15,23,42,0.08); margin-bottom: 18px; }
-  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #1E293B; border-bottom: 1px solid #E2E8F0; padding-bottom: 8px; }
-  .kv-title { font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: .5px; }
-  .kv-val { font-size: 15px; font-weight: 600; margin: 4px 0 2px 0; color: #0F172A; }
-  .kv-sub { font-size: 12px; color: #475569; }
-  .bar-wrap { background: #E2E8F0; border-radius: 6px; height: 9px; overflow: hidden; margin-top: 5px; }
-  .bar-fill { height: 100%; background: #2563EB; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
-  th { background: #F8FAFC; color: #475569; font-weight: 600; font-size: 11.5px; text-transform: uppercase; }
-  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; display: inline-block; white-space: nowrap; }
-  .alert-warn { background: #FEF3C7; border-left: 4px solid #D97706; color: #92400E; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
-  .alert-ok { background: #DCFCE7; border-left: 4px solid #16A34A; color: #166534; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
-  .legend { font-size: 12px; color: #475569; margin: 6px 0 12px 0; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 24px; }
+  .wrap { max-width: 1160px; margin: 0 auto; }
+  .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; color: #F8FAFC; padding: 22px 26px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+  .header h1 { margin: 0 0 8px 0; font-size: 24px; letter-spacing: .3px; }
+  .header .sub { color: #94A3B8; font-size: 13px; line-height: 1.55; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.75); }
+  .kpi-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .score-box { text-align: center; background: #0B111B; border: 1px solid #1E293B; padding: 12px 16px; border-radius: 12px; min-width: 120px; }
+  .score-num { font-size: 28px; font-weight: 800; line-height: 1.05; color: #F8FAFC; }
+  .score-lbl { font-size: 10.5px; color: #94A3B8; margin-top: 6px; letter-spacing: .5px; text-transform: uppercase; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+  .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; margin-top: 12px; }
+  .uso-item { background: #0B111B; border: 1px solid #1E293B; border-radius: 10px; padding: 12px 14px; }
+  .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); margin-bottom: 18px; }
+  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #F1F5F9; border-bottom: 1px solid #1E293B; padding-bottom: 9px; letter-spacing: .2px; }
+  .card-good { background: #0C1612; border: 1px solid #166534; }
+  .card-bad  { background: #190E11; border: 1px solid #991B1B; }
+  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #E2E8F0; line-height: 1.65; }
+  .verdict-list li { margin-bottom: 6px; }
+  .kv-title { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .6px; }
+  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #F8FAFC; }
+  .kv-sub { font-size: 12px; color: #94A3B8; line-height: 1.45; }
+  .bar-wrap { background: #1E293B; border-radius: 6px; height: 8px; overflow: hidden; margin-top: 5px; }
+  .bar-fill { height: 100%; background: #38BDF8; border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: #E2E8F0; }
+  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid #1E293B; vertical-align: top; }
+  th { background: #131B2A; color: #94A3B8; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 11.5px; display: inline-block; white-space: nowrap; }
+  .alert-warn { background: #1E170B; border: 1px solid #92400E; border-left: 4px solid #F59E0B; color: #FDE68A; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
+  .alert-ok   { background: #0B1B13; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
+  .legend { font-size: 12px; color: #94A3B8; margin: 6px 0 12px 0; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 13px; color: #334155; line-height: 1.6; max-height: 220px; overflow-y: auto; }
-  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 10px; }
+  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #CBD5E1; line-height: 1.65; max-height: 220px; overflow-y: auto; }
+  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 12px; padding-bottom: 8px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>Diagnostico Completo: $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <div style="margin-bottom:8px;">
+        <span class="pill" style="color:$stBadgeColor;border-color:$stBadgeColor;">ESTACAO: $([System.Net.WebUtility]::HtmlEncode($TipoEstacao.ToUpper()))</span>
+        <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">MODO: $([System.Net.WebUtility]::HtmlEncode($Modo.ToUpper()))</span>
+        <span class="pill" style="color:#CBD5E1;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
+      </div>
+      <h1>FURYBENCH PRO &mdash; $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
       <div class="sub">
         Usuario: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao total: $TotalDurSec s<br>
-        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Plano de Energia: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
+        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
       </div>
     </div>
     <div class="kpi-row">
+      <div style="text-align:center;">$svgGauge</div>
       <div class="score-box">
-        <div class="score-num">$ScoreGeral</div>
-        <div class="score-lbl">SCORE GERAL / 100</div>
+        <div class="score-num" style="color:#38BDF8;">$ScoreCorporativo<span style="font-size:14px;color:#64748B;">/100</span></div>
+        <div class="score-lbl">Nota Corporativa</div>
       </div>
       <div class="score-box">
-        <div class="score-num">$($stressSum.AvgLoadPct)%</div>
-        <div class="score-lbl">TETO SUSTENTAVEL</div>
+        <div class="score-num" style="color:#22C55E;">$($stressSum.AvgLoadPct)%</div>
+        <div class="score-lbl">Teto Sustentavel</div>
       </div>
       <div class="score-box">
-        <div class="score-num">$(if ($furRes.Success) { $furRes.FurScore } else { "-" })</div>
-        <div class="score-lbl">GPU FURBENCH PTS</div>
+        <div class="score-num" style="color:#FB923C;">$(if ($officialFurRes.Executed -and $officialFurRes.Score -gt 0) { $officialFurRes.Score } elseif ($furRes.Success) { $furRes.FurScore } else { "-" })</div>
+        <div class="score-lbl">$(if ($officialFurRes.Executed) { "FurMark 2 Pts" } else { "FurBench Pts" })</div>
       </div>
     </div>
   </div>
 
   $pwrAlertHtml
   <div class="$adaptBannerClass">
-    <strong>Estresse Adaptativo Sustentado ($($stressSum.DurationSec) s):</strong> $adaptBannerTitle
+    <strong>Estresse Adaptativo Full-System ($Modo &mdash; $($stressSum.DurationSec) s):</strong> $adaptBannerTitle
     <ul style="margin:6px 0 0 18px;padding:0;">$bottlenecksHtml</ul>
   </div>
 
+  <div class="card">
+    <h2>Para Qual Uso Corporativo Esta Maquina Fica Boa? (Notas 0 a 100)</h2>
+    <p style="margin:0 0 6px 0;font-size:14px;color:#F1F5F9;line-height:1.55;background:#0B111B;padding:12px 14px;border-radius:8px;border:1px solid #1E293B;">
+      $([System.Net.WebUtility]::HtmlEncode($ResumoUsoCorporativo))
+    </p>
+    <div class="uso-grid">
+      $usosHtml
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card card-good" style="margin-bottom:0;">
+      <h2 style="color:#4ADE80;border-bottom-color:#14532D;">O QUE ESTA MAQUINA VAI AGUENTAR</h2>
+      <ul class="verdict-list">$vaiHtml</ul>
+    </div>
+    <div class="card card-bad" style="margin-bottom:0;">
+      <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">O QUE NAO VAI AGUENTAR / LIMITACOES</h2>
+      <ul class="verdict-list">$naoVaiHtml</ul>
+      <h3 style="font-size:12.5px;color:#93C5FD;margin:14px 0 4px 0;text-transform:uppercase;letter-spacing:.4px;">Recomendacoes Praticas de TI</h3>
+      <ul class="verdict-list" style="color:#BAE6FD;">$recHtml</ul>
+    </div>
+  </div>
+
   <div class="grid">
-    <div class="card">
+    <div class="card" style="margin-bottom:0;">
       <div class="kv-title">Processador (CPU)</div>
       <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
       <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Max: $CpuMaxMhz MHz</div>
     </div>
-    <div class="card">
+    <div class="card" style="margin-bottom:0;">
       <div class="kv-title">Memoria RAM</div>
       <div class="kv-val">$RamTotalGB GB ($RamAvailGB GB livre)</div>
       <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails)) | Latencia: $($ramRes.LatencyNs) ns</div>
     </div>
-    <div class="card">
+    <div class="card" style="margin-bottom:0;">
       <div class="kv-title">Armazenamento ($DiskSummaryType)</div>
       <div class="kv-val">C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
       <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))</div>
     </div>
-    <div class="card">
+    <div class="card" style="margin-bottom:0;">
       <div class="kv-title">Placa de Video (GPU)</div>
       <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($PrimaryGpuName))</div>
       <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($GpuList -join " | "))) | DirectX Tier $RenderTier</div>
@@ -4063,19 +4869,28 @@ try {
   </div>
 
   <div class="card">
-    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura + Energia)</h2>
-    <p style="margin:0 0 10px 0;font-size:13.5px;color:#334155;">
-      <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
-      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
-    </p>
+    <h2>Simulacao Corporativa Multitarefa &amp; Navegador Multi-Abas</h2>
     <table>
-      <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
-      <tbody>$cleanupRowsHtml</tbody>
+      <thead><tr><th>Modulo de Validacao Corporativa</th><th>Carga Aplicada</th><th>Resultado Medido</th><th>Fluidez / RAM</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Simulador Concorrente (.NET)</strong></td>
+          <td>$($corpMtRes.SimulatedTabs) abas SaaS + Excel FP64 + Reuniao 1080p + Docs I/O ($($corpMtRes.DurationSeconds)s)</td>
+          <td>$($corpMtRes.OpsPerSec) ops/s | Jitter P95: $($corpMtRes.P95JitterMs) ms (Max $($corpMtRes.MaxJitterMs) ms)</td>
+          <td><strong>$($corpMtRes.FluidityScore) / 100</strong> (RAM Pico $($corpMtRes.PeakRamPct)%)</td>
+        </tr>
+        <tr>
+          <td><strong>Navegador Isolado Multi-Abas</strong></td>
+          <td>$([System.Net.WebUtility]::HtmlEncode($realTabsRes.BrowserName)) ($(if ($realTabsRes.Executed) { "$($realTabsRes.TabCount) abas HTML5/Canvas (~$($realTabsRes.AllocatedMbTab) MB/aba)" } else { "-" }))</td>
+          <td>$([System.Net.WebUtility]::HtmlEncode($realTabsRes.Summary))</td>
+          <td>$(if ($realTabsRes.Executed) { "<strong>$($realTabsRes.BrowserRamMB) MB</strong> em $($realTabsRes.ProcessCount) procs (Pico Sist. $($realTabsRes.PeakSysRamPct)%)" } else { "Pulada/Indisponivel" })</td>
+        </tr>
+      </tbody>
     </table>
   </div>
 
   <div class="card">
-    <h2>Veredito por Area da Empresa ("Aguenta o tranco?")</h2>
+    <h2>Veredito Tecnico por Area da Empresa ("Aguenta o tranco?")</h2>
     <table>
       <thead><tr><th>Area de Trabalho</th><th>Veredito</th><th>Analise Tecnica e Gargalos</th></tr></thead>
       <tbody>$perfisHtml</tbody>
@@ -4085,20 +4900,20 @@ try {
   $furHtml
 
   <div class="card">
-    <h2>Graficos do Estresse Adaptativo (Tempo Real — Malha Fechada)</h2>
+    <h2>Graficos do Estresse Adaptativo (Tempo Real &mdash; Malha Fechada)</h2>
     <div class="legend">
-      <span class="dot" style="background:#2563EB;"></span><strong>Carga Alvo Adaptativa (%)</strong> &nbsp;&nbsp;
-      <span class="dot" style="background:#16A34A;"></span><strong>Vazao / Throughput Normalizado (%)</strong> &nbsp;|&nbsp;
+      <span class="dot" style="background:#38BDF8;"></span><strong>Carga Alvo Adaptativa (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#22C55E;"></span><strong>Vazao / Throughput Normalizado (%)</strong> &nbsp;|&nbsp;
       Estabilidade Termica: <strong>$($stressSum.ThermalStabilityPct)%</strong> | Pico Ops/s: <strong>$($stressSum.PeakOpsPerSec)</strong>
     </div>
     $svgChart1
     <div class="legend" style="margin-top:14px;">
-      <span class="dot" style="background:#0EA5E9;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
-      <span class="dot" style="background:#9333EA;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
-      <span class="dot" style="background:#DC2626;"></span><strong>Engasgo / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
+      <span class="dot" style="background:#38BDF8;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#C084FC;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
+      <span class="dot" style="background:#EF4444;"></span><strong>Engasgo / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
     </div>
     $svgChart2
-    <h3 style="font-size:13.5px;color:#334155;margin:14px 0 4px 0;">Log de Decisoes do Controlador Adaptativo</h3>
+    <h3 style="font-size:13px;color:#94A3B8;margin:14px 0 4px 0;">Log de Decisoes do Controlador Adaptativo</h3>
     <ul class="log-list">$eventsHtml</ul>
   </div>
 
@@ -4144,9 +4959,15 @@ try {
           <td>-</td>
         </tr>
         <tr>
-          <td><strong>GPU OpenGL (Estilo FurMark)</strong></td>
+          <td><strong>GPU FurBench OpenGL</strong></td>
           <td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td>
           <td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td>
+          <td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#FB923C;"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>GPU FurMark 2 Oficial</strong></td>
+          <td><strong>$(if ($officialFurRes.Executed) { "$($officialFurRes.Score) pts ($($officialFurRes.AvgFps) FPS)" } else { "Pulada/Ausente" })</strong></td>
+          <td>$([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))</td>
           <td>-</td>
         </tr>
         <tr>
@@ -4159,13 +4980,13 @@ try {
           <td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td>
           <td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td>
           <td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td>
-          <td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%"></div></div></td>
+          <td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#C084FC;"></div></div></td>
         </tr>
         <tr>
           <td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td>
           <td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td>
           <td>Modo: $cacheMode</td>
-          <td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%"></div></div></td>
+          <td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#22C55E;"></div></div></td>
         </tr>
         <tr>
           <td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td>
@@ -4183,7 +5004,19 @@ try {
 
   $kitHtml
 
-  <div class="footer">Gerado pelo Kit Portatil de Teste de Maquinas (Estresse Adaptativo) | Todos os testes de disco executados em %TEMP% (disco interno).</div>
+  <div class="card">
+    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura + Energia)</h2>
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#CBD5E1;">
+      <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
+      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
+    </p>
+    <table>
+      <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
+      <tbody>$cleanupRowsHtml</tbody>
+    </table>
+  </div>
+
+  <div class="footer">Gerado pelo FURYBENCH PRO v2.0 ($TipoEstacao / $Modo) | 100% Offline | Todos os testes de disco executados em %TEMP% (disco interno).</div>
 </div>
 </body>
 </html>
@@ -4191,16 +5024,16 @@ try {
 
     $utf8Bom = New-Object System.Text.UTF8Encoding($true)
     [System.IO.File]::WriteAllText($HtmlPath, $htmlContent, $utf8Bom)
-    Write-Ok "Relatorio HTML salvo: $HtmlPath"
+    Write-Ok "Relatorio HTML Dark Mode salvo: $HtmlPath"
 
-    $csvHeader = "Data_Hora;Maquina;Usuario;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes"
+    $csvHeader = "Data_Hora;Maquina;Usuario;Tipo_Estacao;Modo_Teste;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Nota_Corporativo;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes;MultiAbas_Fluidez;MultiAbas_Browser_MB;FurMark2_Score;FurMark2_FPS;FurMark2_TempC;Recomendacao_Corporativa"
 
     if (-not (Test-Path $CsvOutPath)) {
         [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
     } else {
         $existingFirst = (Get-Content -Path $CsvOutPath -TotalCount 1 -Encoding UTF8)
         if ($existingFirst -and ($existingFirst -ne $csvHeader)) {
-            $bakPath = Join-Path $OutDir ("comparativo_maquinas_v1_backup_{0}.csv" -f $Stamp)
+            $bakPath = Join-Path $OutDir ("comparativo_maquinas_backup_{0}.csv" -f $Stamp)
             Move-Item -Path $CsvOutPath -Destination $bakPath -Force
             [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
             Write-Warn "Comparativo CSV anterior movido para '$bakPath' devido a novas colunas."
@@ -4211,6 +5044,8 @@ try {
         (Clean-CsvField $DataStr),
         (Clean-CsvField $Hostname),
         (Clean-CsvField $Usuario),
+        (Clean-CsvField $TipoEstacao),
+        (Clean-CsvField $Modo),
         (Clean-CsvField $OsCaption),
         (Clean-CsvField $PowerPlan),
         (Clean-CsvField $CpuName),
@@ -4221,6 +5056,7 @@ try {
         $BestVramGB,
         $TotalDurSec,
         $ScoreGeral,
+        $ScoreCorporativo,
         $stressSum.AvgLoadPct,
         $stressSum.ReductionsCount,
         $stressSum.ThermalStabilityPct,
@@ -4254,7 +5090,13 @@ try {
         $furRes.FurScore,
         $furRes.AvgFps,
         $furRes.MaxLevel,
-        $furRes.Reductions
+        $furRes.Reductions,
+        $fluidezEff,
+        $realTabsRes.BrowserRamMB,
+        $officialFurRes.Score,
+        $officialFurRes.AvgFps,
+        $officialFurRes.MaxTempC,
+        (Clean-CsvField $ResumoUsoCorporativo)
     ) -join ";"
 
     [System.IO.File]::AppendAllText($CsvOutPath, $csvLine + "`r`n", $utf8Bom)
@@ -4262,7 +5104,7 @@ try {
 
     if (-not $NoBrowser) {
         try {
-            Write-Info "Abrindo relatorio no navegador padrao..."
+            Write-Info "Abrindo relatorio Dark Mode no navegador padrao..."
             Start-Process $HtmlPath
         } catch {
             Write-Warn "Nao foi possivel abrir o navegador automaticamente. Abra manualmente: $HtmlPath"
