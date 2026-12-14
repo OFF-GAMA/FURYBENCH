@@ -21,8 +21,12 @@ PASSO 1: PREPARAR E RODAR O FURYBENCH PRO NA MÁQUINA
 
      FURYBENCH.bat   (ou RODAR_BENCHMARK.bat)
 
-   (Botão direito -> "Executar como administrador" limpa também C:\Windows\Temp.)
+   (Para limpar caches de OUTRAS contas em C:\Users\* e C:\Windows\Temp, use
+    o botão "Elevar p/ Admin" dentro do Launcher ou "Executar como administrador".)
 4. No Launcher Dark Mode, escolha a aba NOTEBOOK ou DESKTOP e selecione:
+   - Opção "Limpar cache de outros usuarios (C:\Users\*)" já vem marcada por padrão
+     (varre Temp, Edge/Chrome/Brave/Opera/Firefox em todos os perfis, Teams e CrashDumps
+      sem nunca apagar Cookies, Senhas, Favoritos, Documentos ou Downloads).
    - USO CORPORATIVO (~6 min): abre navegador isolado com 18 a 25 abas reais +
      simula 24-32 abas SaaS/Excel/Teams 1080p/Docs + FurBench + FurMark 2 720p
    - MODO PESADO / EXTREMO (12-15+ min): burn-in máximo (CPU 64x64, RAM até 74%,
@@ -33,7 +37,7 @@ PASSO 1: PREPARAR E RODAR O FURYBENCH PRO NA MÁQUINA
    Uso avançado via linha de comando (sem abrir o Launcher):
      powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Desktop -Modo Pesado
      powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Notebook -Modo Corporativo
-     Flags extras: -DuracaoMinutos 15 | -Quick | -SemOtimizacao | -SemNavegadorAbas | -SemFurMarkOficial | -NoBrowser
+     Flags extras: -DuracaoMinutos 15 | -Quick | -SemOtimizacao | -SomenteUsuarioAtual | -SemNavegadorAbas | -SemFurMarkOficial | -NoBrowser
 
 
 --------------------------------------------------------------------------------
