@@ -11,8 +11,12 @@ if ([string]::IsNullOrEmpty($ScriptDir)) {
 $KitRoot      = Split-Path -Parent $ScriptDir
 $BenchScript  = Join-Path $ScriptDir "benchmark.ps1"
 $ResDir       = Join-Path $KitRoot "resultados"
+$DashboardHtml = Join-Path $ResDir "DASHBOARD_FURYBENCH.html"
 $FurGuiExe    = Join-Path $KitRoot "ferramentas\FurMark\FurMark_GUI.exe"
 $FurCliExe    = Join-Path $KitRoot "ferramentas\FurMark\furmark.exe"
+$LhmExe       = Join-Path $KitRoot "ferramentas\LibreHardwareMonitor\LibreHardwareMonitor.exe"
+$LhmDll       = Join-Path $KitRoot "ferramentas\LibreHardwareMonitor\LibreHardwareMonitorLib.dll"
+$BaixarToolsBat = Join-Path $KitRoot "BAIXAR_FERRAMENTAS_PORTATEIS.bat"
 $BaixarFurBat = Join-Path $KitRoot "BAIXAR_FURMARK_PORTATIL.bat"
 $SelfScript   = $MyInvocation.MyCommand.Path
 
@@ -67,12 +71,13 @@ try {
 } catch { }
 
 $FurInstalled = (Test-Path $FurCliExe)
+$LhmInstalled = (Test-Path $LhmDll)
 
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="FURYBENCH PRO v2.0 - Suite Corporativa de Homologacao &amp; Estresse"
-        Width="860" Height="690" MinWidth="780" MinHeight="620"
+        Title="FURYBENCH PRO v2.1 - Suite Corporativa, Auditoria Win 7d, Sensores C &amp; Estresse"
+        Width="980" Height="700" MinWidth="880" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="#070A0F" Foreground="#E2E8F0" FontFamily="Segoe UI">
   <Window.Resources>
@@ -133,24 +138,30 @@ $FurInstalled = (Test-Path $FurCliExe)
         <StackPanel Grid.Column="0">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
             <Border Background="#0EA5E9" CornerRadius="4" Padding="7,2" Margin="0,0,10,0" VerticalAlignment="Center">
-              <TextBlock Text="FURYBENCH PRO v2.0" Foreground="#070A0F" FontWeight="ExtraBold" FontSize="11"/>
+              <TextBlock Text="FURYBENCH PRO v2.1" Foreground="#070A0F" FontWeight="ExtraBold" FontSize="11"/>
             </Border>
             <TextBlock Name="TxtDetectedBadge" Text="ESTACAO DETECTADA" Foreground="#A78BFA" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock Text="Homologacao Corporativa, Multi-Abas, Estresse Extremo &amp; FurMark 2" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
+          <TextBlock Text="Homologacao Corporativa, Sensores Termicos C, Win 7d &amp; FurMark 2" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
           <TextBlock Name="TxtHwSummary" Text="Carregando hardware..." FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Border Name="BadgePrivilege" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,10,0">
+          <Border Name="BadgePrivilege" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,0,8,0">
             <StackPanel>
-              <TextBlock Text="LIMPEZA MULTI-USUARIO" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
-              <TextBlock Name="TxtPrivStatus" Text="Verificando..." FontSize="12.5" FontWeight="Bold" Foreground="#F59E0B"/>
+              <TextBlock Text="LIMPEZA &amp; SENSORES" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
+              <TextBlock Name="TxtPrivStatus" Text="Verificando..." FontSize="12" FontWeight="Bold" Foreground="#F59E0B"/>
             </StackPanel>
           </Border>
-          <Border Name="BadgeFurMark" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="12,8">
+          <Border Name="BadgeFurMark" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,0,8,0">
             <StackPanel>
               <TextBlock Text="FURMARK 2 OFICIAL" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
-              <TextBlock Name="TxtFurStatus" Text="Verificando..." FontSize="12.5" FontWeight="Bold" Foreground="#22C55E"/>
+              <TextBlock Name="TxtFurStatus" Text="Verificando..." FontSize="12" FontWeight="Bold" Foreground="#22C55E"/>
+            </StackPanel>
+          </Border>
+          <Border Name="BadgeLhm" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="11,8">
+            <StackPanel>
+              <TextBlock Text="SENSORES C (LHM)" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
+              <TextBlock Name="TxtLhmStatus" Text="Verificando..." FontSize="12" FontWeight="Bold" Foreground="#22C55E"/>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -310,11 +321,15 @@ $FurInstalled = (Test-Path $FurCliExe)
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0" Orientation="Horizontal">
-        <Button Name="BtnRelatorios" Content="Abrir Relatorios" Padding="14,10" Margin="0,0,10,0"
+        <Button Name="BtnDashboard" Content="Dashboard Geral" Padding="12,10" Margin="0,0,8,0"
+                Background="#0F172A" Foreground="#38BDF8" BorderBrush="#0284C7" BorderThickness="1" FontWeight="Bold" Cursor="Hand"/>
+        <Button Name="BtnRelatorios" Content="Pasta Relatorios" Padding="12,10" Margin="0,0,8,0"
                 Background="#111827" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="14,10" Margin="0,0,10,0"
+        <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="12,10" Margin="0,0,8,0"
                 Background="#111827" Foreground="#FB923C" BorderBrush="#7C2D12" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnElevarAdmin" Content="Elevar p/ Admin" Padding="14,10"
+        <Button Name="BtnLhm" Content="Sensores C (LHM)" Padding="12,10" Margin="0,0,8,0"
+                Background="#111827" Foreground="#4ADE80" BorderBrush="#166534" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+        <Button Name="BtnElevarAdmin" Content="Elevar p/ Admin" Padding="12,10"
                 Background="#172554" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
       </StackPanel>
       <TextBlock Name="TxtReadySummary" Grid.Column="1" Text="" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0" TextTrimming="CharacterEllipsis"/>
@@ -346,25 +361,28 @@ $ChkAbasReais      = $win.FindName("ChkAbasReais")
 $ChkFurOficial     = $win.FindName("ChkFurOficial")
 $ChkQuick          = $win.FindName("ChkQuick")
 $CmbDuracao        = $win.FindName("CmbDuracao")
+$BtnDashboard      = $win.FindName("BtnDashboard")
 $BtnRelatorios     = $win.FindName("BtnRelatorios")
 $BtnFurMark        = $win.FindName("BtnFurMark")
+$BtnLhm            = $win.FindName("BtnLhm")
 $BtnElevarAdmin    = $win.FindName("BtnElevarAdmin")
 $BtnIniciar        = $win.FindName("BtnIniciar")
 $TxtDetectedBadge  = $win.FindName("TxtDetectedBadge")
 $TxtHwSummary      = $win.FindName("TxtHwSummary")
 $TxtPrivStatus     = $win.FindName("TxtPrivStatus")
 $TxtFurStatus      = $win.FindName("TxtFurStatus")
+$TxtLhmStatus      = $win.FindName("TxtLhmStatus")
 $TxtReadySummary   = $win.FindName("TxtReadySummary")
 
 $TxtDetectedBadge.Text = ("CHASSI DETECTADO: {0} | {1}" -f $DetectedType.ToUpper(), $PowerNote)
 $TxtHwSummary.Text     = ("{0}  |  {1}  |  {2} GB RAM  |  {3}" -f $Hostname, $CpuName, $RamGB, $GpuName)
 
 if ($IsAdmin) {
-    $TxtPrivStatus.Text = "ADMIN: TODOS PERFIS OK"
+    $TxtPrivStatus.Text = "ADMIN: PERFIS + C OK"
     $TxtPrivStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#22C55E")
     $BtnElevarAdmin.Visibility = "Collapsed"
 } else {
-    $TxtPrivStatus.Text = "PADRAO (SO ACESSIVEIS)"
+    $TxtPrivStatus.Text = "PADRAO (SEM ADMIN)"
     $TxtPrivStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#F59E0B")
     $BtnElevarAdmin.Visibility = "Visible"
 }
@@ -377,7 +395,17 @@ if ($FurInstalled) {
     $TxtFurStatus.Text = "NAO INSTALADO"
     $TxtFurStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#F59E0B")
     $ChkFurOficial.IsChecked = $false
-    $BtnFurMark.Content = "Baixar FurMark 2 Portatil"
+    $BtnFurMark.Content = "Baixar FurMark 2"
+}
+
+if ($LhmInstalled) {
+    $TxtLhmStatus.Text = "PORTATIL PRONTO"
+    $TxtLhmStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#22C55E")
+    $BtnLhm.Content = "Sensores C (LHM)"
+} else {
+    $TxtLhmStatus.Text = "NAO INSTALADO"
+    $TxtLhmStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#F59E0B")
+    $BtnLhm.Content = "Baixar Ferramentas"
 }
 
 if ($DetectedType -eq "Desktop") {
@@ -441,6 +469,18 @@ $BtnElevarAdmin.Add_Click({
     }
 })
 
+$BtnDashboard.Add_Click({
+    if (Test-Path $DashboardHtml) {
+        Start-Process $DashboardHtml
+    } else {
+        $ans = [System.Windows.MessageBox]::Show("O Dashboard Geral ainda nao foi gerado porque nenhum teste foi concluido nesta pasta.`n`nDeseja abrir a pasta resultados mesmo assim?", "FURYBENCH PRO - Dashboard Geral", [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Information)
+        if ($ans -eq [System.Windows.MessageBoxResult]::Yes) {
+            if (-not (Test-Path $ResDir)) { New-Item -ItemType Directory -Path $ResDir -Force | Out-Null }
+            Start-Process explorer.exe -ArgumentList "`"$ResDir`""
+        }
+    }
+})
+
 $BtnRelatorios.Add_Click({
     if (-not (Test-Path $ResDir)) { New-Item -ItemType Directory -Path $ResDir -Force | Out-Null }
     Start-Process explorer.exe -ArgumentList "`"$ResDir`""
@@ -451,10 +491,22 @@ $BtnFurMark.Add_Click({
         Start-Process -FilePath $FurGuiExe -WorkingDirectory (Split-Path -Parent $FurGuiExe)
     } elseif (Test-Path $FurCliExe) {
         Start-Process -FilePath $FurCliExe -WorkingDirectory (Split-Path -Parent $FurCliExe)
+    } elseif (Test-Path $BaixarToolsBat) {
+        Start-Process cmd.exe -ArgumentList "/c `"`"$BaixarToolsBat`"`""
     } elseif (Test-Path $BaixarFurBat) {
         Start-Process cmd.exe -ArgumentList "/c `"`"$BaixarFurBat`"`""
     } else {
-        [System.Windows.MessageBox]::Show("Execute BAIXAR_FURMARK_PORTATIL.bat na raiz do kit para instalar o FurMark 2 portatil.", "FURYBENCH PRO")
+        [System.Windows.MessageBox]::Show("Execute BAIXAR_FERRAMENTAS_PORTATEIS.bat na raiz do kit.", "FURYBENCH PRO")
+    }
+})
+
+$BtnLhm.Add_Click({
+    if (Test-Path $LhmExe) {
+        Start-Process -FilePath $LhmExe -WorkingDirectory (Split-Path -Parent $LhmExe)
+    } elseif (Test-Path $BaixarToolsBat) {
+        Start-Process cmd.exe -ArgumentList "/c `"`"$BaixarToolsBat`"`""
+    } else {
+        [System.Windows.MessageBox]::Show("Execute BAIXAR_FERRAMENTAS_PORTATEIS.bat para baixar o LibreHardwareMonitor portatil.", "FURYBENCH PRO")
     }
 })
 
@@ -490,9 +542,12 @@ if ($TestLoadOnly) {
     $null = $win.FindName("TabNotebook")
     $null = $win.FindName("TabDesktop")
     $null = $win.FindName("ChkOutrosUsuarios")
+    $null = $win.FindName("BtnDashboard")
+    $null = $win.FindName("BtnLhm")
+    $null = $win.FindName("TxtLhmStatus")
     $null = $win.FindName("BtnElevarAdmin")
     $null = $win.FindName("BtnIniciar")
-    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} IsAdmin={3} Tabs={4}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $IsAdmin, $StationTabs.Items.Count)
+    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} LhmInstalled={3} IsAdmin={4} Tabs={5}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $LhmInstalled, $IsAdmin, $StationTabs.Items.Count)
     exit 0
 }
 
