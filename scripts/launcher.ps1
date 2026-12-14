@@ -14,6 +14,12 @@ $ResDir       = Join-Path $KitRoot "resultados"
 $FurGuiExe    = Join-Path $KitRoot "ferramentas\FurMark\FurMark_GUI.exe"
 $FurCliExe    = Join-Path $KitRoot "ferramentas\FurMark\furmark.exe"
 $BaixarFurBat = Join-Path $KitRoot "BAIXAR_FURMARK_PORTATIL.bat"
+$SelfScript   = $MyInvocation.MyCommand.Path
+
+$IsAdmin = $false
+try {
+    $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch { }
 
 Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, System.Xaml
 
@@ -134,7 +140,13 @@ $FurInstalled = (Test-Path $FurCliExe)
           <TextBlock Text="Homologacao Corporativa, Multi-Abas, Estresse Extremo &amp; FurMark 2" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
           <TextBlock Name="TxtHwSummary" Text="Carregando hardware..." FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Border Name="BadgePrivilege" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,10,0">
+            <StackPanel>
+              <TextBlock Text="LIMPEZA MULTI-USUARIO" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
+              <TextBlock Name="TxtPrivStatus" Text="Verificando..." FontSize="12.5" FontWeight="Bold" Foreground="#F59E0B"/>
+            </StackPanel>
+          </Border>
           <Border Name="BadgeFurMark" Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="12,8">
             <StackPanel>
               <TextBlock Text="FURMARK 2 OFICIAL" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
@@ -268,6 +280,7 @@ $FurInstalled = (Test-Path $FurCliExe)
         </Grid.ColumnDefinitions>
         <WrapPanel Grid.Column="0" Orientation="Horizontal">
           <CheckBox Name="ChkLimpeza" IsChecked="True" Content="Limpeza Segura (Temp/Cache)"/>
+          <CheckBox Name="ChkOutrosUsuarios" IsChecked="True" Content="Limpar cache de outros usuarios (C:\Users\*)"/>
           <CheckBox Name="ChkEnergia" IsChecked="True" Content="Alto Desempenho Automatico"/>
           <CheckBox Name="ChkAbasReais" IsChecked="True" Content="Abrir Navegador Multi-Abas Real (Corporativo)"/>
           <CheckBox Name="ChkFurOficial" IsChecked="True" Content="Rodar FurMark 2 Oficial"/>
@@ -299,8 +312,10 @@ $FurInstalled = (Test-Path $FurCliExe)
       <StackPanel Grid.Column="0" Orientation="Horizontal">
         <Button Name="BtnRelatorios" Content="Abrir Relatorios" Padding="14,10" Margin="0,0,10,0"
                 Background="#111827" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="14,10"
+        <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="14,10" Margin="0,0,10,0"
                 Background="#111827" Foreground="#FB923C" BorderBrush="#7C2D12" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+        <Button Name="BtnElevarAdmin" Content="Elevar p/ Admin" Padding="14,10"
+                Background="#172554" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
       </StackPanel>
       <TextBlock Name="TxtReadySummary" Grid.Column="1" Text="" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0" TextTrimming="CharacterEllipsis"/>
       <Button Name="BtnIniciar" Grid.Column="2" Content="INICIAR BENCHMARK FURYBENCH" Padding="22,12"
@@ -324,22 +339,35 @@ $BorderNbCorp    = $win.FindName("BorderNbCorp")
 $BorderNbPesado  = $win.FindName("BorderNbPesado")
 $BorderDkCorp    = $win.FindName("BorderDkCorp")
 $BorderDkPesado  = $win.FindName("BorderDkPesado")
-$ChkLimpeza      = $win.FindName("ChkLimpeza")
-$ChkEnergia      = $win.FindName("ChkEnergia")
-$ChkAbasReais    = $win.FindName("ChkAbasReais")
-$ChkFurOficial   = $win.FindName("ChkFurOficial")
-$ChkQuick        = $win.FindName("ChkQuick")
-$CmbDuracao      = $win.FindName("CmbDuracao")
-$BtnRelatorios   = $win.FindName("BtnRelatorios")
-$BtnFurMark      = $win.FindName("BtnFurMark")
-$BtnIniciar      = $win.FindName("BtnIniciar")
-$TxtDetectedBadge= $win.FindName("TxtDetectedBadge")
-$TxtHwSummary    = $win.FindName("TxtHwSummary")
-$TxtFurStatus    = $win.FindName("TxtFurStatus")
-$TxtReadySummary = $win.FindName("TxtReadySummary")
+$ChkLimpeza        = $win.FindName("ChkLimpeza")
+$ChkOutrosUsuarios = $win.FindName("ChkOutrosUsuarios")
+$ChkEnergia        = $win.FindName("ChkEnergia")
+$ChkAbasReais      = $win.FindName("ChkAbasReais")
+$ChkFurOficial     = $win.FindName("ChkFurOficial")
+$ChkQuick          = $win.FindName("ChkQuick")
+$CmbDuracao        = $win.FindName("CmbDuracao")
+$BtnRelatorios     = $win.FindName("BtnRelatorios")
+$BtnFurMark        = $win.FindName("BtnFurMark")
+$BtnElevarAdmin    = $win.FindName("BtnElevarAdmin")
+$BtnIniciar        = $win.FindName("BtnIniciar")
+$TxtDetectedBadge  = $win.FindName("TxtDetectedBadge")
+$TxtHwSummary      = $win.FindName("TxtHwSummary")
+$TxtPrivStatus     = $win.FindName("TxtPrivStatus")
+$TxtFurStatus      = $win.FindName("TxtFurStatus")
+$TxtReadySummary   = $win.FindName("TxtReadySummary")
 
 $TxtDetectedBadge.Text = ("CHASSI DETECTADO: {0} | {1}" -f $DetectedType.ToUpper(), $PowerNote)
 $TxtHwSummary.Text     = ("{0}  |  {1}  |  {2} GB RAM  |  {3}" -f $Hostname, $CpuName, $RamGB, $GpuName)
+
+if ($IsAdmin) {
+    $TxtPrivStatus.Text = "ADMIN: TODOS PERFIS OK"
+    $TxtPrivStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#22C55E")
+    $BtnElevarAdmin.Visibility = "Collapsed"
+} else {
+    $TxtPrivStatus.Text = "PADRAO (SO ACESSIVEIS)"
+    $TxtPrivStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#F59E0B")
+    $BtnElevarAdmin.Visibility = "Visible"
+}
 
 if ($FurInstalled) {
     $TxtFurStatus.Text = "PORTATIL PRONTO"
@@ -399,8 +427,19 @@ $RbDkCorp.Add_Checked($syncUi)
 $RbDkPesado.Add_Checked($syncUi)
 $ChkQuick.Add_Checked($syncUi)
 $ChkQuick.Add_Unchecked($syncUi)
+$ChkLimpeza.Add_Checked({ $ChkOutrosUsuarios.IsEnabled = $true })
+$ChkLimpeza.Add_Unchecked({ $ChkOutrosUsuarios.IsEnabled = $false })
 $CmbDuracao.Add_SelectionChanged($syncUi)
 & $syncUi
+
+$BtnElevarAdmin.Add_Click({
+    try {
+        Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$SelfScript`""
+        $win.Close()
+    } catch {
+        [System.Windows.MessageBox]::Show("Elevacao cancelada pelo usuario.", "FURYBENCH PRO")
+    }
+})
 
 $BtnRelatorios.Add_Click({
     if (-not (Test-Path $ResDir)) { New-Item -ItemType Directory -Path $ResDir -Force | Out-Null }
@@ -433,7 +472,11 @@ $BtnIniciar.Add_Click({
     $durTag = [int]$CmbDuracao.SelectedItem.Tag
     if ($durTag -gt 0) { $psArgs += @("-DuracaoMinutos", "$durTag") }
     if ($ChkQuick.IsChecked) { $psArgs += "-Quick" }
-    if (-not $ChkLimpeza.IsChecked) { $psArgs += "-SemLimpeza" }
+    if (-not $ChkLimpeza.IsChecked) {
+        $psArgs += "-SemLimpeza"
+    } elseif (-not $ChkOutrosUsuarios.IsChecked) {
+        $psArgs += "-SomenteUsuarioAtual"
+    }
     if (-not $ChkEnergia.IsChecked) { $psArgs += "-SemAltoDesempenho" }
     if (-not $ChkAbasReais.IsChecked) { $psArgs += "-SemNavegadorAbas" }
     if (-not $ChkFurOficial.IsChecked) { $psArgs += "-SemFurMarkOficial" }
@@ -446,8 +489,10 @@ if ($TestLoadOnly) {
     $null = $win.FindName("StationTabs")
     $null = $win.FindName("TabNotebook")
     $null = $win.FindName("TabDesktop")
+    $null = $win.FindName("ChkOutrosUsuarios")
+    $null = $win.FindName("BtnElevarAdmin")
     $null = $win.FindName("BtnIniciar")
-    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} Tabs={3}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $StationTabs.Items.Count)
+    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} IsAdmin={3} Tabs={4}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $IsAdmin, $StationTabs.Items.Count)
     exit 0
 }
 

@@ -11,7 +11,8 @@
     [switch]$SemLimpeza,
     [switch]$SemAltoDesempenho,
     [switch]$SemNavegadorAbas,
-    [switch]$SemFurMarkOficial
+    [switch]$SemFurMarkOficial,
+    [switch]$SomenteUsuarioAtual
 )
 
 $ErrorActionPreference = "Stop"
@@ -369,16 +370,32 @@ namespace KitBench
         public long SkippedLocked;
     }
 
+    public class CleanupUserResult
+    {
+        public string UserName;
+        public bool IsCurrentUser;
+        public bool AccessGranted;
+        public long FilesRemoved;
+        public double MBFreed;
+        public long SkippedLocked;
+        public string StatusNote;
+    }
+
     public class CleanupSummary
     {
         public long TotalFilesRemoved;
         public double TotalMBFreed;
         public long TotalSkipped;
+        public int ProfilesScanned;
+        public int ProfilesCleaned;
+        public int ProfilesDenied;
         public List<CleanupCategoryResult> Categories;
+        public List<CleanupUserResult> UserProfiles;
 
         public CleanupSummary()
         {
             Categories = new List<CleanupCategoryResult>();
+            UserProfiles = new List<CleanupUserResult>();
         }
     }
 
@@ -562,54 +579,288 @@ namespace KitBench
             }
         }
 
+        private static void AddChromiumProfilesCaches(string userDataDir, List<string> targetList)
+        {
+            if (string.IsNullOrEmpty(userDataDir) || !Directory.Exists(userDataDir)) return;
+            string[] subdirs = null;
+            try { subdirs = Directory.GetDirectories(userDataDir); } catch { return; }
+            string[] cacheSubpaths = new string[] {
+                @"Cache\Cache_Data",
+                "Code Cache",
+                "GPUCache",
+                "GrShaderCache",
+                "DawnGraphiteCache",
+                "DawnWebGPUCache"
+            };
+            for (int i = 0; i < subdirs.Length; i++)
+            {
+                string profDir = subdirs[i];
+                try
+                {
+                    if ((File.GetAttributes(profDir) & FileAttributes.ReparsePoint) != 0) continue;
+                    string pname = Path.GetFileName(profDir);
+                    if (string.Equals(pname, "Default", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(pname, "Guest Profile", StringComparison.OrdinalIgnoreCase) ||
+                        pname.StartsWith("Profile ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (int k = 0; k < cacheSubpaths.Length; k++)
+                        {
+                            targetList.Add(Path.Combine(profDir, cacheSubpaths[k]));
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void AddFirefoxProfilesCaches(string profilesRoot, List<string> targetList)
+        {
+            if (string.IsNullOrEmpty(profilesRoot) || !Directory.Exists(profilesRoot)) return;
+            string[] subdirs = null;
+            try { subdirs = Directory.GetDirectories(profilesRoot); } catch { return; }
+            for (int i = 0; i < subdirs.Length; i++)
+            {
+                string profDir = subdirs[i];
+                try
+                {
+                    if ((File.GetAttributes(profDir) & FileAttributes.ReparsePoint) != 0) continue;
+                    targetList.Add(Path.Combine(profDir, @"cache2\entries"));
+                    targetList.Add(Path.Combine(profDir, "startupCache"));
+                }
+                catch { }
+            }
+        }
+
         public static CleanupSummary RunSafeCleanup(string userTemp, string localAppData, string winTemp, string programData)
+        {
+            string curProfile = "";
+            string usersRoot = "";
+            try
+            {
+                if (!string.IsNullOrEmpty(localAppData))
+                {
+                    DirectoryInfo diAppData = Directory.GetParent(localAppData.TrimEnd('\\'));
+                    if (diAppData != null && diAppData.Parent != null)
+                    {
+                        curProfile = diAppData.Parent.FullName;
+                        if (diAppData.Parent.Parent != null) usersRoot = diAppData.Parent.Parent.FullName;
+                    }
+                }
+            }
+            catch { }
+            return RunSafeCleanup(userTemp, localAppData, winTemp, programData, usersRoot, curProfile, true);
+        }
+
+        public static CleanupSummary RunSafeCleanup(
+            string userTemp,
+            string localAppData,
+            string winTemp,
+            string programData,
+            string usersRootDir,
+            string currentUserProfileDir,
+            bool includeAllUsers)
         {
             CleanupSummary sum = new CleanupSummary();
             string[] catNames = new string[] {
-                "Temp do Usuario (%TEMP%)",
-                "Temp do Windows (C:\\Windows\\Temp)",
-                "Crash Dumps e Relatorios WER",
-                "Cache Descartavel Edge e Chrome",
-                "Cache Windows Update e IE"
+                "Temp dos Usuarios (AppData\\Local\\Temp)",
+                "Cache de Navegadores (Edge/Chrome/Brave/Opera/Firefox)",
+                "Cache Teams, DirectX Shader e IE",
+                "Crash Dumps e Relatorios WER (Usuarios + Sistema)",
+                "Temp do Windows e Windows Update (Sistema)"
             };
-            string[][] catPaths = new string[][] {
-                new string[] { userTemp },
-                new string[] { winTemp },
-                new string[] {
-                    Path.Combine(localAppData, "CrashDumps"),
-                    Path.Combine(localAppData, @"Microsoft\Windows\WER\ReportArchive"),
-                    Path.Combine(programData, @"Microsoft\Windows\WER\ReportArchive")
-                },
-                new string[] {
-                    Path.Combine(localAppData, @"Microsoft\Edge\User Data\Default\Cache\Cache_Data"),
-                    Path.Combine(localAppData, @"Microsoft\Edge\User Data\Default\Code Cache"),
-                    Path.Combine(localAppData, @"Google\Chrome\User Data\Default\Cache\Cache_Data"),
-                    Path.Combine(localAppData, @"Google\Chrome\User Data\Default\Code Cache")
-                },
-                new string[] {
-                    @"C:\Windows\SoftwareDistribution\Download",
-                    Path.Combine(localAppData, @"Microsoft\Windows\INetCache\IE")
-                }
-            };
-
-            long totalBytes = 0;
+            CleanupCategoryResult[] cats = new CleanupCategoryResult[catNames.Length];
             for (int c = 0; c < catNames.Length; c++)
             {
-                CleanupCategoryResult cr = new CleanupCategoryResult();
-                cr.Name = catNames[c];
-                string exPrefix = (c == 0) ? "KitTesteMaquinas_Bench_" : "";
-                for (int p = 0; p < catPaths[c].Length; p++)
+                cats[c] = new CleanupCategoryResult();
+                cats[c].Name = catNames[c];
+                sum.Categories.Add(cats[c]);
+            }
+
+            List<string> profilePaths = new List<string>();
+            List<bool> profileIsCurrent = new List<bool>();
+            HashSet<string> seenProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrEmpty(currentUserProfileDir) && Directory.Exists(currentUserProfileDir))
+            {
+                string normCur = Path.GetFullPath(currentUserProfileDir.TrimEnd('\\'));
+                seenProfiles.Add(normCur);
+                profilePaths.Add(normCur);
+                profileIsCurrent.Add(true);
+            }
+
+            if (includeAllUsers && !string.IsNullOrEmpty(usersRootDir) && Directory.Exists(usersRootDir))
+            {
+                HashSet<string> skipNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+                    "Default", "Default User", "Public", "All Users", "DefaultAppPool",
+                    "Todos os Usu\u00E1rios", "Usu\u00E1rio Padr\u00E3o", "Todos os Usuarios", "Usuario Padrao",
+                    "CodexSandboxOffline", "CodexSandboxOnline"
+                };
+                string[] allUserDirs = null;
+                try { allUserDirs = Directory.GetDirectories(usersRootDir); } catch { allUserDirs = null; }
+                if (allUserDirs != null)
+                {
+                    for (int i = 0; i < allUserDirs.Length; i++)
+                    {
+                        string uDir = allUserDirs[i];
+                        try
+                        {
+                            if ((File.GetAttributes(uDir) & FileAttributes.ReparsePoint) != 0) continue;
+                            string uName = Path.GetFileName(uDir);
+                            if (skipNames.Contains(uName)) continue;
+                            string normU = Path.GetFullPath(uDir.TrimEnd('\\'));
+                            if (seenProfiles.Add(normU))
+                            {
+                                profilePaths.Add(normU);
+                                profileIsCurrent.Add(false);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            HashSet<string> visitedTargetDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int u = 0; u < profilePaths.Count; u++)
+            {
+                string profDir = profilePaths[u];
+                bool isCur = profileIsCurrent[u];
+                sum.ProfilesScanned++;
+
+                CleanupUserResult uRes = new CleanupUserResult();
+                uRes.UserName = Path.GetFileName(profDir);
+                uRes.IsCurrentUser = isCur;
+
+                string profLocal = isCur && !string.IsNullOrEmpty(localAppData) ? localAppData : Path.Combine(profDir, @"AppData\Local");
+                string profRoaming = Path.Combine(profDir, @"AppData\Roaming");
+
+                bool canAccess = false;
+                try
+                {
+                    if (Directory.Exists(profLocal))
+                    {
+                        Directory.GetDirectories(profLocal);
+                        canAccess = true;
+                    }
+                    else if (Directory.Exists(profDir))
+                    {
+                        Directory.GetDirectories(profDir);
+                        canAccess = true;
+                    }
+                }
+                catch (UnauthorizedAccessException) { canAccess = false; }
+                catch (System.Security.SecurityException) { canAccess = false; }
+                catch { canAccess = false; }
+
+                if (!canAccess)
+                {
+                    uRes.AccessGranted = false;
+                    uRes.StatusNote = "Acesso negado (execute como Administrador para limpar este perfil)";
+                    sum.ProfilesDenied++;
+                    sum.UserProfiles.Add(uRes);
+                    continue;
+                }
+
+                uRes.AccessGranted = true;
+                sum.ProfilesCleaned++;
+
+                List<string>[] userCatDirs = new List<string>[4];
+                for (int c = 0; c < 4; c++) userCatDirs[c] = new List<string>();
+
+                // Categoria 0: Temp do perfil
+                if (isCur && !string.IsNullOrEmpty(userTemp)) userCatDirs[0].Add(userTemp);
+                userCatDirs[0].Add(Path.Combine(profLocal, "Temp"));
+
+                // Categoria 1: Navegadores (todos perfis Edge, Chrome, Brave, Opera, Firefox)
+                AddChromiumProfilesCaches(Path.Combine(profLocal, @"Microsoft\Edge\User Data"), userCatDirs[1]);
+                AddChromiumProfilesCaches(Path.Combine(profLocal, @"Google\Chrome\User Data"), userCatDirs[1]);
+                AddChromiumProfilesCaches(Path.Combine(profLocal, @"BraveSoftware\Brave-Browser\User Data"), userCatDirs[1]);
+                string operaBase = Path.Combine(profRoaming, @"Opera Software\Opera Stable");
+                userCatDirs[1].Add(Path.Combine(operaBase, @"Cache\Cache_Data"));
+                userCatDirs[1].Add(Path.Combine(operaBase, "Code Cache"));
+                userCatDirs[1].Add(Path.Combine(operaBase, "GPUCache"));
+                AddFirefoxProfilesCaches(Path.Combine(profLocal, @"Mozilla\Firefox\Profiles"), userCatDirs[1]);
+
+                // Categoria 2: Teams, DirectX e IE
+                userCatDirs[2].Add(Path.Combine(profRoaming, @"Microsoft\Teams\Cache"));
+                userCatDirs[2].Add(Path.Combine(profRoaming, @"Microsoft\Teams\Code Cache"));
+                userCatDirs[2].Add(Path.Combine(profRoaming, @"Microsoft\Teams\GPUCache"));
+                string newTeamsWv2 = Path.Combine(profLocal, @"Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\WV2Profile_tfw");
+                userCatDirs[2].Add(Path.Combine(newTeamsWv2, @"Cache\Cache_Data"));
+                userCatDirs[2].Add(Path.Combine(newTeamsWv2, "Code Cache"));
+                userCatDirs[2].Add(Path.Combine(newTeamsWv2, "GPUCache"));
+                userCatDirs[2].Add(Path.Combine(profLocal, "D3DSCache"));
+                userCatDirs[2].Add(Path.Combine(profLocal, @"Microsoft\Windows\INetCache\IE"));
+
+                // Categoria 3: CrashDumps e WER do usuario
+                userCatDirs[3].Add(Path.Combine(profLocal, "CrashDumps"));
+                userCatDirs[3].Add(Path.Combine(profLocal, @"Microsoft\Windows\WER\ReportArchive"));
+                userCatDirs[3].Add(Path.Combine(profLocal, @"Microsoft\Windows\WER\ReportQueue"));
+
+                long uBytes = 0;
+                for (int c = 0; c < 4; c++)
+                {
+                    string exPrefix = (c == 0) ? "KitTesteMaquinas_Bench_" : "";
+                    for (int p = 0; p < userCatDirs[c].Count; p++)
+                    {
+                        string tDir = userCatDirs[c][p];
+                        if (string.IsNullOrEmpty(tDir)) continue;
+                        string normTarget = "";
+                        try { normTarget = Path.GetFullPath(tDir.TrimEnd('\\')); } catch { normTarget = tDir; }
+                        if (!visitedTargetDirs.Add(normTarget)) continue;
+
+                        long fr, bf, sk;
+                        CleanDirectorySafe(normTarget, exPrefix, out fr, out bf, out sk);
+                        cats[c].FilesRemoved += fr;
+                        cats[c].BytesFreed += bf;
+                        cats[c].SkippedLocked += sk;
+                        uRes.FilesRemoved += fr;
+                        uBytes += bf;
+                        uRes.SkippedLocked += sk;
+                    }
+                }
+
+                uRes.MBFreed = Math.Round(uBytes / (1024.0 * 1024.0), 2);
+                uRes.StatusNote = isCur ? "Perfil atual limpo" : "Outro usuario limpo";
+                sum.UserProfiles.Add(uRes);
+            }
+
+            // Caches de sistema (uma unica vez)
+            if (!string.IsNullOrEmpty(programData))
+            {
+                string[] sysWer = new string[] {
+                    Path.Combine(programData, @"Microsoft\Windows\WER\ReportArchive"),
+                    Path.Combine(programData, @"Microsoft\Windows\WER\ReportQueue")
+                };
+                for (int i = 0; i < sysWer.Length; i++)
                 {
                     long fr, bf, sk;
-                    CleanDirectorySafe(catPaths[c][p], exPrefix, out fr, out bf, out sk);
-                    cr.FilesRemoved += fr;
-                    cr.BytesFreed += bf;
-                    cr.SkippedLocked += sk;
+                    CleanDirectorySafe(sysWer[i], "", out fr, out bf, out sk);
+                    cats[3].FilesRemoved += fr;
+                    cats[3].BytesFreed += bf;
+                    cats[3].SkippedLocked += sk;
                 }
-                sum.TotalFilesRemoved += cr.FilesRemoved;
-                totalBytes += cr.BytesFreed;
-                sum.TotalSkipped += cr.SkippedLocked;
-                sum.Categories.Add(cr);
+            }
+
+            string[] sysPaths = new string[] {
+                winTemp,
+                @"C:\Windows\SoftwareDistribution\Download"
+            };
+            for (int i = 0; i < sysPaths.Length; i++)
+            {
+                long fr, bf, sk;
+                CleanDirectorySafe(sysPaths[i], "", out fr, out bf, out sk);
+                cats[4].FilesRemoved += fr;
+                cats[4].BytesFreed += bf;
+                cats[4].SkippedLocked += sk;
+            }
+
+            long totalBytes = 0;
+            for (int c = 0; c < cats.Length; c++)
+            {
+                sum.TotalFilesRemoved += cats[c].FilesRemoved;
+                totalBytes += cats[c].BytesFreed;
+                sum.TotalSkipped += cats[c].SkippedLocked;
             }
             sum.TotalMBFreed = Math.Round(totalBytes / (1024.0 * 1024.0), 2);
             return sum;
@@ -3499,21 +3750,35 @@ Write-Sec "2/8 - Preparando maquina (Limpeza segura + Modo Alto Desempenho)"
 $CleanupSummary = New-Object KitBench.CleanupSummary
 $CleanupStatusNote = "Pulada por parametro"
 if (-not $SemOtimizacao -and -not $SemLimpeza) {
-    Write-Info "Executando limpeza segura de temporarios, CrashDumps, WER e cache de navegadores..."
+    $allUsersCleanup = (-not $SomenteUsuarioAtual)
+    $usersRootDir = Split-Path -Parent $env:USERPROFILE
+    $scopeTxt = if ($allUsersCleanup) { "todos os perfis acessiveis em $usersRootDir (multi-usuario)" } else { "somente usuario atual ($env:USERNAME)" }
+    Write-Info "Executando limpeza segura ($scopeTxt): Temp, CrashDumps, WER, Teams e navegadores..."
     $winTempDir = Join-Path $env:SystemRoot "Temp"
-    $CleanupSummary = [KitBench.Runner]::RunSafeCleanup($env:TEMP, $env:LOCALAPPDATA, $winTempDir, $env:ProgramData)
-    Write-Ok ("Limpeza concluida: {0} arquivos removidos ({1} MB liberados) | {2} em uso pulados." -f `
-        $CleanupSummary.TotalFilesRemoved, $CleanupSummary.TotalMBFreed, $CleanupSummary.TotalSkipped)
+    $CleanupSummary = [KitBench.Runner]::RunSafeCleanup($env:TEMP, $env:LOCALAPPDATA, $winTempDir, $env:ProgramData, $usersRootDir, $env:USERPROFILE, $allUsersCleanup)
+    Write-Ok ("Limpeza concluida: {0} arquivos removidos ({1} MB liberados) | {2} perfis limpos | {3} em uso pulados." -f `
+        $CleanupSummary.TotalFilesRemoved, $CleanupSummary.TotalMBFreed, $CleanupSummary.ProfilesCleaned, $CleanupSummary.TotalSkipped)
     foreach ($cat in $CleanupSummary.Categories) {
         if ($cat.FilesRemoved -gt 0 -or $cat.SkippedLocked -gt 0) {
             $catMb = [Math]::Round($cat.BytesFreed / 1MB, 1)
             Write-Info ("   - {0}: {1} removidos ({2} MB), {3} pulados" -f $cat.Name, $cat.FilesRemoved, $catMb, $cat.SkippedLocked)
         }
     }
-    if (-not $IsAdmin) {
-        Write-Info "   (Dica: executar como Administrador libera tambem C:\Windows\Temp e caches de sistema.)"
+    foreach ($up in $CleanupSummary.UserProfiles) {
+        if ($up.AccessGranted) {
+            if ($up.FilesRemoved -gt 0 -or $up.IsCurrentUser) {
+                Write-Info ("   - Usuario [{0}] ({1}): {2} removidos ({3} MB), {4} em uso" -f $up.UserName, $up.StatusNote, $up.FilesRemoved, $up.MBFreed, $up.SkippedLocked)
+            }
+        } else {
+            Write-Warn ("   - Usuario [{0}]: {1}" -f $up.UserName, $up.StatusNote)
+        }
     }
-    $CleanupStatusNote = "Executada (Documentos, Downloads, Cookies, Senhas e Lixeira preservados)"
+    if ($CleanupSummary.ProfilesDenied -gt 0 -and -not $IsAdmin) {
+        Write-Warn "   $($CleanupSummary.ProfilesDenied) perfil(is) de outros usuarios exigem privilegio de Administrador. Use 'Elevar p/ Admin' no Launcher."
+    } elseif (-not $IsAdmin) {
+        Write-Info "   (Dica: executar como Administrador libera tambem C:\Windows\Temp e caches de outros perfis.)"
+    }
+    $CleanupStatusNote = "Executada em $($CleanupSummary.ProfilesCleaned) perfil(is) ($scopeTxt) — Documentos, Downloads, Cookies, Senhas e Lixeira preservados"
 } else {
     Write-Info "Limpeza automatica pulada por parametro (-SemOtimizacao / -SemLimpeza)."
 }
@@ -4717,6 +4982,20 @@ setInterval(function () {
         $cleanupRowsHtml = "<tr><td colspan='4'>Limpeza nao executada nesta rodada ($CleanupStatusNote).</td></tr>"
     }
 
+    $cleanupUsersHtml = ""
+    foreach ($up in $CleanupSummary.UserProfiles) {
+        $uBadgeBg = if (-not $up.AccessGranted) { "rgba(245,158,11,0.14)" } elseif ($up.IsCurrentUser) { "rgba(56,189,248,0.14)" } else { "rgba(34,197,94,0.14)" }
+        $uBadgeCor = if (-not $up.AccessGranted) { "#F59E0B" } elseif ($up.IsCurrentUser) { "#38BDF8" } else { "#22C55E" }
+        $uStLbl = if (-not $up.AccessGranted) { "ACESSO NEGADO (SEM ADMIN)" } elseif ($up.IsCurrentUser) { "ATUAL (LIMPO)" } else { "OUTRO PERFIL (LIMPO)" }
+        $cleanupUsersHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($up.UserName))</strong></td><td><span class='badge' style='background:$uBadgeBg;color:$uBadgeCor;'>$uStLbl</span></td><td>$([System.Net.WebUtility]::HtmlEncode($up.StatusNote))</td><td>$($up.FilesRemoved)</td><td>$($up.MBFreed) MB</td><td>$($up.SkippedLocked)</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($cleanupUsersHtml)) {
+        $cleanupUsersHtml = "<tr><td colspan='6'>Nenhum perfil de usuario verificado nesta rodada ($CleanupStatusNote).</td></tr>"
+    }
+    $cleanupDeniedBanner = if ($CleanupSummary.ProfilesDenied -gt 0) {
+        "<div class='alert-warn' style='margin:10px 0 12px 0;'><strong>Perfis Bloqueados Sem Privilegio Admin:</strong> $($CleanupSummary.ProfilesDenied) perfil(is) de outro usuario nao puderam ser acessados nesta conta padrao. Clique em <strong>Elevar p/ Admin</strong> no Launcher ou execute como Administrador para limpar todos os perfis de <code>C:\Users\*</code>.</div>"
+    } else { "" }
+
     $kitHtml = ""
     if ($hasKitFiles) {
         $kitHtml = @"
@@ -5005,14 +5284,20 @@ setInterval(function () {
   $kitHtml
 
   <div class="card">
-    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura + Energia)</h2>
+    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura Multi-Usuario + Energia)</h2>
     <p style="margin:0 0 10px 0;font-size:13.5px;color:#CBD5E1;">
       <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
-      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
+      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) em <strong>$($CleanupSummary.ProfilesCleaned)/$($CleanupSummary.ProfilesScanned) perfis</strong> | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
     </p>
+    $cleanupDeniedBanner
     <table>
       <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
       <tbody>$cleanupRowsHtml</tbody>
+    </table>
+    <h3 style="font-size:13px;color:#94A3B8;margin:16px 0 8px 0;text-transform:uppercase;letter-spacing:.4px;">Perfis de Usuario Analisados (C:\Users\*)</h3>
+    <table>
+      <thead><tr><th>Usuario</th><th>Tipo / Acesso</th><th>Observacao</th><th>Removidos</th><th>Liberado</th><th>Em Uso</th></tr></thead>
+      <tbody>$cleanupUsersHtml</tbody>
     </table>
   </div>
 
