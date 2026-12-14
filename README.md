@@ -1,72 +1,77 @@
-# FURYBENCH PRO v2.0 — Suíte Corporativa de Homologação, Multi-Abas, Estresse Extremo & FurMark 2
+# FURYBENCH PRO v2.1 — Suíte Corporativa de Homologação, Auditoria Windows 7d, Sensores Térmicos °C & Dashboard Geral
 
-![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v2.0-0EA5E9?style=flat-square)
+![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v2.1-0EA5E9?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011%20(x64)-0078D4?style=flat-square&logo=windows&logoColor=white)
 ![Launcher](https://img.shields.io/badge/Interface-WPF%20Dark%20Mode%20(Notebook%20%7C%20Desktop)-1F2937?style=flat-square)
-![Motores GPU](https://img.shields.io/badge/GPU-FurMark%202%20Port%C3%A1til%20%2B%20FurBench%20OpenGL%20%2B%20DirectX-EA580C?style=flat-square&logo=opengl&logoColor=white)
-![Relatório](https://img.shields.io/badge/Laudo-HTML%20Dark%20Mode%20(0--100)%20%2B%20CSV%20(56%20KPIs)-7C3AED?style=flat-square)
+![Motores GPU & Térmico](https://img.shields.io/badge/GPU%20%2B%20Sensores-FurMark%202%20%2B%20LibreHardwareMonitor%200.9.6-EA580C?style=flat-square&logo=opengl&logoColor=white)
+![Relatório](https://img.shields.io/badge/Laudo-HTML%20Dark%20Mode%20%2B%20Dashboard%20%2B%20CSV%20(70%20KPIs)-7C3AED?style=flat-square)
 
-> Plataforma corporativa portátil e dark-mode de auditoria técnica, higienização segura, simulação real multi-abas, benchmark multi-subsistema, **Geeks3D FurMark 2 portátil** e estresse adaptativo Full-System. Projetada com perfis dedicados para **Notebook** e **Desktop / Workstation** nos modos **Corporativo** e **Pesado / Extremo**, pronta para execução direta em pendrive ou rede.
+> Plataforma corporativa portátil e dark-mode de auditoria técnica, verificação de **saúde do Windows nos últimos 7 dias** (desligamentos inesperados, BSOD e erros de disco), **monitoramento de pico térmico (°C)** com **LibreHardwareMonitor v0.9.6 portátil**, higienização segura multi-usuário, simulação real multi-abas, **Geeks3D FurMark 2 portátil**, estresse adaptativo Full-System e **Dashboard Geral Offline** (`resultados\DASHBOARD_FURYBENCH.html`) para acompanhar todas as máquinas testadas.
 
 ---
 
 ## 1. Perfis de Estação e Modos de Execução (`FURYBENCH.bat`)
 
-Ao abrir [`FURYBENCH.bat`](FURYBENCH.bat) (ou [`RODAR_BENCHMARK.bat`](RODAR_BENCHMARK.bat)), o **Launcher WPF Dark Mode** ([`scripts/launcher.ps1`](scripts/launcher.ps1)) identifica automaticamente o chassi (**Notebook** ou **Desktop**) e oferece duas abas dedicadas com escolha independente de intensidade:
+Ao abrir [`FURYBENCH.bat`](FURYBENCH.bat) (ou [`RODAR_BENCHMARK.bat`](RODAR_BENCHMARK.bat)), o **Launcher WPF Dark Mode** ([`scripts/launcher.ps1`](scripts/launcher.ps1)) identifica automaticamente o chassi (**Notebook** ou **Desktop**) e oferece duas abas dedicadas com acesso rápido ao **Dashboard Geral**, **FurMark 2 GUI**, **LibreHardwareMonitor** e **Elevar p/ Admin**:
 
 | Aba / Estação | Modo **Uso Corporativo** *(Padrão ~6 min)* | Modo **Pesado / Extremo** *(Burn-in 12–15+ min)* |
 | :--- | :--- | :--- |
-| **Notebook** | • Perfil isolado Edge/Chrome com **18 abas HTML5/Canvas**<br>• Simulador concorrente: **24 abas SaaS + Excel + Reunião 1080p + Docs I/O**<br>• FurBench OpenGL `1280×720` + **FurMark 2 Oficial 720p** *(opcional)*<br>• RAM/SSD NVMe + Estresse combinado Full-System<br>• Verifica throttling térmico e uso na tomada (AC) vs bateria | • Estresse contínuo pesado (**95% → 100%**, matrizes 64×64, RAM até **74%**)<br>• Raytrace 720p, Imagem 4K ×14, Cripto 512 MB, Disco 2 GB QD8/DB<br>• FurBench `1600×900` (42s) + **FurMark 2 Oficial Full HD 1080p (60s)**<br>• Identifica thermal throttling e o **Teto Sustentável Máximo (%)** |
-| **Desktop / Workstation** | • Perfil isolado Edge/Chrome com **25 abas pesadas**<br>• Simulador concorrente: **32 abas SaaS + Excel 250k + Reunião 1080p + I/O**<br>• Régua Desktop corporativa mais exigente em GPU/Multi-Core<br>• FurBench `1280×720` + **FurMark 2 Oficial 720p** + Disco QD8<br>• Nota 0–100 por perfil departamental | • Burn-in Workstation prolongado (~15 min padrão, configurável até 30 min)<br>• GPU estresse combinado `1024×600` + FurBench **Full HD `1920×1080` (42s)**<br>• **FurMark 2 Oficial Full HD 1080p (60s)** com leitura de clock/uso/temp<br>• Estressa fonte (PSU), VRM, refrigeração e GPU dedicada |
+| **Notebook** | • Perfil isolado Edge/Chrome com **18 abas HTML5/Canvas**<br>• Simulador concorrente: **24 abas SaaS + Excel + Reunião 1080p + Docs I/O**<br>• FurBench OpenGL `1280×720` + **FurMark 2 Oficial 720p** *(opcional)*<br>• Auditoria Windows 7d + Telemetria °C + Estresse Full-System<br>• Verifica throttling térmico e uso na tomada (AC) vs bateria | • Estresse contínuo pesado (**95% → 100%**, matrizes 64×64, RAM até **74%**)<br>• Raytrace 720p, Imagem 4K ×14, Cripto 512 MB, Disco 2 GB QD8/DB<br>• FurBench `1600×900` (42s) + **FurMark 2 Oficial Full HD 1080p (60s)**<br>• Grava **Pico Térmico °C** contínuo e o **Teto Sustentável Máximo (%)** |
+| **Desktop / Workstation** | • Perfil isolado Edge/Chrome com **25 abas pesadas**<br>• Simulador concorrente: **32 abas SaaS + Excel 250k + Reunião 1080p + I/O**<br>• Régua Desktop corporativa mais exigente em GPU/Multi-Core<br>• FurBench `1280×720` + **FurMark 2 Oficial 720p** + Disco QD8<br>• Nota 0–100 por perfil departamental + Laudo Dark Mode | • Burn-in Workstation prolongado (~15 min padrão, configurável até 30 min)<br>• GPU estresse combinado `1024×600` + FurBench **Full HD `1920×1080` (42s)**<br>• **FurMark 2 Oficial Full HD 1080p (60s)** com leitura de clock/uso/temp<br>• Estressa fonte (PSU), VRM, refrigeração e GPU dedicada |
 
 > **Isolamento garantido no teste Multi-Abas:** o perfil temporário de navegador utiliza um `--user-data-dir` exclusivo em `%TEMP%` e encerra apenas os processos desse token isolado, preservando integralmente suas abas pessoais e sessões abertas.
 
 ---
 
-## 2. O que o Laudo HTML Dark Mode Entrega (Visão Executiva)
+## 2. Auditoria Windows 7 Dias, Pico Térmico (°C) & Dashboard Geral Offline
 
-O relatório abre automaticamente no navegador padrão com tema **100% Dark Mode (`#070A0F` / `#0F1520`)**, eliminando fadiga visual, e apresenta:
+### A) Auditoria de Estabilidade do Windows (Últimos 7 Dias)
+Logo na coleta inicial, [`scripts/benchmark.ps1`](scripts/benchmark.ps1) audita o Visualizador de Eventos do Windows (`Get-WinEvent`) nos últimos 7 dias com filtros estritos para zero falsos positivos:
+- **Desligamentos Inesperados / Queda de Energia:** `Microsoft-Windows-Kernel-Power` (`ID 41`) e `EventLog` (`ID 6008`).
+- **Telas Azuis (BSOD / BugCheck):** `BugCheck` / `WER` (`ID 1001`) + contagem de arquivos `.dmp` recentes em `C:\Windows\Minidump`.
+- **Desligamento Térmico (ACPI):** `Microsoft-Windows-Kernel-Power` (`IDs 86, 87, 125`).
+- **Erros de Disco, Controladora & NTFS:** `disk`, `stornvme`, `storahci`, `iaStor*`, `SpacePort`, `volmgr` (`IDs 7, 11, 51, 129, 153`) e `Ntfs` (`ID 55`).
+- **Reset de Driver de Vídeo (TDR):** `Display` (`ID 4101`).
+- **Falhas e Travamentos de Apps:** `Application Error` (`ID 1000`) e `Application Hang` (`ID 1002`), listando os Top 5 executáveis afetados *(plus reinícios normais `User32 ID 1074` apenas como contexto)*.
 
-1. **Score Geral `0 a 100` (Gauge SVG) + Nota Corporativa `0 a 100` + Classificação (`Classe A+` a `Classe D`)**.
-2. **Painel "Para Qual Uso Corporativo Esta Máquina Fica Boa?"** com nota individual `0–100` e selo (`EXCELENTE`, `ATENDE c/ RESSALVAS`, `NÃO INDICADO`) para 6 áreas:
-   - *Administrativo, Pacote Office & Reuniões*
-   - *Corporativo Pesado Multitarefa (25–35 Abas)*
-   - *Financeiro, Controladoria & BI*
-   - *Design, Fotografia & Vídeo 4K*
-   - *Engenharia 3D, Arquitetura & CAD*
-   - *Dev, TI, Containers & Bancos de Dados*
-3. **Veredito em Linguagem Direta:**
-   - **O QUE ESTA MÁQUINA VAI AGUENTAR:** lista objetiva baseada nos números medidos;
-   - **O QUE NÃO VAI AGUENTAR / LIMITAÇÕES:** gargalos reais sem maquiagem (ex.: falta de GPU dedicada, RAM baixa, HDD lento ou *thermal throttling*);
-   - **Recomendações Práticas de TI:** ações sugeridas (alocação departamental, upgrade de RAM/SSD/GPU, refrigeração).
-4. **3 Gráficos SVG Dark Mode Offline** (Carga vs. Vazão, CPU/RAM/Jitter e FPS OpenGL FurBench), tabela completa de subsistemas, cargas reais do kit e auditoria da limpeza segura.
-5. **Consolidação Multi-Máquinas (`resultados/comparativo_maquinas.csv`):** 56 colunas em UTF-8 BOM (`;`) prontas para o Excel corporativo.
+### B) Telemetria Térmica Multi-Camada & Pico (°C)
+Durante toda a bateria e a cada 3 segundos do estresse adaptativo Full-System, o FURYBENCH PRO v2.1 registra **Temperatura Inicial, Média e Pico Máximo (°C)** para CPU, GPU, SSD/NVMe e Placa-Mãe/ACPI usando:
+1. **LibreHardwareMonitor v0.9.6 Portátil (`ferramentas\LibreHardwareMonitor\LibreHardwareMonitorLib.dll`)** *(atribuição MPL-2.0 — https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)*;
+2. **`nvidia-smi.exe`** *(para GPUs NVIDIA, funciona inclusive sem privilégio Admin)*;
+3. **Geeks3D FurMark 2** (`max_gpu_temp` em `_scores.csv`);
+4. **Fallbacks nativos do Windows** (`MSAcpi_ThermalZoneTemperature`, `ThermalZoneInformation`, `Get-StorageReliabilityCounter`).
+
+> **Dica para Sensores de CPU/NVMe no Windows 11:** o Windows restringe leitura direta de registradores térmicos de CPU/NVMe em contas padrão. Clique em **"Elevar p/ Admin"** no Launcher (UAC) para desbloquear simultaneamente todos os sensores °C do LibreHardwareMonitor e a limpeza de todos os perfis em `C:\Users\*`.
+
+### C) Dashboard Geral Offline da Frota (`resultados\DASHBOARD_FURYBENCH.html`)
+A cada teste concluído, o arquivo `resultados\comparativo_maquinas.csv` (**70 colunas KPI** em UTF-8 BOM `;`) é atualizado e o **Dashboard Geral Offline** (`resultados\DASHBOARD_FURYBENCH.html`) é regerado automaticamente em Dark Mode:
+- KPIs consolidados da frota: total de avaliações/máquinas, nota média, **maior pico térmico registrado (°C)**, **máquinas com alerta Windows 7d** e MB limpos;
+- Gráficos visuais de ranking de **Pico Térmico (°C)** (verde `<75°C`, âmbar `75–86.9°C`, vermelho `>=87°C`) e **Notas `0–100`**;
+- Busca em tempo real, filtros rápidos (`Alertas Windows 7d`, `Pico >= 80°C`, `Nota < 70`), ordenação por coluna e botão **Abrir ↗** direto para o relatório individual de cada máquina.
 
 ---
 
-## 3. FurMark 2 Portátil Integrado (Para Kit e Pendrive)
+## 3. Ferramentas Portáteis Integradas (Pendrive Ready)
 
-O FURYBENCH PRO v2.0 executa dois motores gráficos complementares:
-- **FurBench OpenGL Embutido:** shader GLSL Fur-Torus nativo sem dependências externas, escala adaptativa `1..10`, VSync OFF e proteção anti-TDR.
-- **Geeks3D FurMark 2 Oficial Portátil (`ferramentas\FurMark\furmark.exe`):** quando presente na pasta `ferramentas\FurMark\`, o benchmark detecta e dispara o **FurMark 2 oficial** em linha de comando (`--demo furmark-gl --benchmark --no-score-box --hpgfx 1`), coletando **Score oficial, FPS médio/mín/máx e temperatura/clock da GPU** diretamente no HTML Dark Mode e no CSV.
+- **Geeks3D FurMark 2 (`ferramentas\FurMark\furmark.exe`):** stress/benchmark oficial OpenGL (`EULA.txt` preservado — https://www.geeks3d.com/furmark/), complementado pelo motor nativo **FurBench OpenGL** embutido no script.
+- **LibreHardwareMonitor v0.9.6 (`ferramentas\LibreHardwareMonitor\`):** leitura portátil de sensores de hardware (`LICENSE` MPL-2.0 preservada — https://github.com/LibreHardwareMonitor/LibreHardwareMonitor).
 
-Para instalar o **FurMark 2.10.2 portátil oficial** com validação automática de **SHA-256** antes de copiar para o pendrive, dê dois cliques em:
-- [`BAIXAR_FURMARK_PORTATIL.bat`](BAIXAR_FURMARK_PORTATIL.bat) *(baixa ~34 MB direto da distribuição oficial e extrai em `ferramentas\FurMark\`, já pronto para pendrive FAT32/NTFS)*.
+Para baixar ou atualizar ambas com validação automática de **SHA-256** antes de copiar para o pendrive:
+- [`BAIXAR_FERRAMENTAS_PORTATEIS.bat`](BAIXAR_FERRAMENTAS_PORTATEIS.bat) *(baixa FurMark 2.10.2 + LibreHardwareMonitor v0.9.6 em `ferramentas\`)*
+- [`BAIXAR_FURMARK_PORTATIL.bat`](BAIXAR_FURMARK_PORTATIL.bat) *(mantido para baixar apenas o FurMark 2)*
 
 ---
 
 ## 4. Pipeline Automatizado em 8 Etapas
 
-Ao iniciar um teste em [`scripts/benchmark.ps1`](scripts/benchmark.ps1):
-
-1. **Motores Nativos (.NET + DirectX WPF + OpenGL):** compilação em memória de `C# 5` via `Add-Type`, sem necessidade de instaladores.
-2. **Higienização Segura Multi-Usuário e Energia:** varre automaticamente **todos os perfis acessíveis em `C:\Users\*`** (não apenas o usuário conectado), removendo temporários, `CrashDumps`, relatórios WER, cache de **Microsoft Teams**, shader DirectX e caches de **todos os perfis** de Chrome/Edge/Brave/Opera/Firefox (`Default`, `Profile 1`, `Profile 2`...), além de `C:\Windows\Temp` e `SoftwareDistribution\Download` livre — **sem tocar** em *Documentos*, *Downloads*, *Desktop*, *Cookies*, *Senhas*, *Histórico* ou *Lixeira*. O Launcher exibe um botão **Elevar p/ Admin** (UAC) para desbloquear perfis restritos de outras contas, e a flag `-SomenteUsuarioAtual` limita ao perfil ativo quando desejado. Ativa *Alto Desempenho* (`powercfg`) + *Melhor Desempenho* Win32 no Windows 11 *Modern Standby* + CPU 100% na tomada.
-3. **Inventário de Hardware:** chassi (Notebook/Desktop), bateria AC/DC, CPU, RAM (DDR/MHz/slots), discos físicos NVMe/SSD/HDD e GPU/VRAM (WMI + Registro 64-bit + OpenGL `GL_RENDERER`).
-4. **Bateria de Subsistemas + Multi-Abas + GPU + FurMark 2:** CPU Single/Multi, Raytracing 3D, Filtro 4K Gaussian/Sobel, AES-256/SHA-256/GZip, ERP Sort+Regex, Simulador Corporativo Concorrente + Navegador Multi-Abas Isolado, WPF DirectX 3D, FurBench OpenGL e FurMark 2 Oficial.
-5. **Memória RAM & Armazenamento Sem Cache:** banda (`Write/Read/Copy GB/s`), Latência DRAM (`ns`, pointer-chasing 64 MB Sattolo) e Disco Win32 Direct (`FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH`): Sequencial 1–2 GB, Random 4K QD1, QD8 Multi-Thread, Misto 70/30 Banco de Dados e rajada de 2.500–4.000 arquivos pequenos.
+1. **Motores Nativos (.NET + DirectX WPF + OpenGL):** compilação em memória de `C# 5` via `Add-Type`.
+2. **Higienização Segura Multi-Usuário e Energia:** varre todos os perfis acessíveis em `C:\Users\*` (Temp, CrashDumps, WER, Teams e caches de todos os perfis Chrome/Edge/Brave/Opera/Firefox + `C:\Windows\Temp` + `SoftwareDistribution\Download`) **sem tocar** em *Documentos*, *Downloads*, *Desktop*, *Cookies*, *Senhas*, *Histórico* ou *Lixeira*. Ativa *Alto Desempenho* (`powercfg`) + *Melhor Desempenho* Win32.
+3. **Inventário de Hardware + Auditoria Windows 7d + Sensores Térmicos:** coleta CPU/RAM/Discos/GPU, audita os logs dos últimos 7 dias e inicializa o monitoramento em °C.
+4. **Bateria de Subsistemas + Multi-Abas + GPU + FurMark 2:** CPU Single/Multi, Raytracing 3D, Filtro 4K Gaussian/Sobel, AES-256/SHA-256/GZip, ERP Sort+Regex, Simulador Concorrente + Navegador Multi-Abas Isolado, WPF DirectX 3D, FurBench OpenGL e FurMark 2 Oficial.
+5. **Memória RAM & Armazenamento Sem Cache:** banda (`Write/Read/Copy GB/s`), Latência DRAM (`ns`) e Disco Win32 Direct (`FILE_FLAG_NO_BUFFERING`): Sequencial, 4K QD1, QD8 Multi-Thread, Misto 70/30 DB e rajada de arquivos pequenos.
 6. **Cargas Corporativas Reais do Kit (~1,53 GB):** CSV 2M linhas, 775k logs JSONL, extração/compressão ZIP 15.000 arquivos e streaming SHA-256 em vídeo 4K e TIFF 96 MP.
-7. **Estresse Combinado Full-System Adaptativo:** CPU + GPU OpenGL Fur-Torus + RAM + Disco em malha fechada até concluir a duração configurada, reduzindo carga e liberando RAM automaticamente se detectar saturação, jitter ou *throttling*.
-8. **Nota 0–100, Laudo HTML Dark Mode & CSV Consolidado.**
+7. **Estresse Combinado Full-System Adaptativo + Amostragem Térmica (3s):** CPU + GPU OpenGL + RAM + Disco em malha fechada monitorando temperatura °C, jitter e queda de vazão.
+8. **Nota 0–100, Laudo Dark Mode (4 Gráficos SVG), CSV (70 Cols) & Dashboard Geral Offline.**
 
 ---
 
@@ -88,6 +93,7 @@ Todos os arquivos possuem menos de **500 MB** para cópia integral em pendrives 
 ```text
 FURYBENCH/
 ├── .gitignore
+├── BAIXAR_FERRAMENTAS_PORTATEIS.bat
 ├── BAIXAR_FURMARK_PORTATIL.bat
 ├── COPIAR_PARA_LOCAL.bat
 ├── FURYBENCH.bat
@@ -110,15 +116,16 @@ FURYBENCH/
 
 ## 7. Implantação e Guia Operacional
 
-1. **Massa de Dados (~1,53 GB):** baixe **`arquivos_pesados_v1.zip`** na aba **Releases** e extraia na raiz do projeto (ou execute [`GERAR_ARQUIVOS_PESADOS.bat`](GERAR_ARQUIVOS_PESADOS.bat) com Python 3.10+).
-2. **FurMark 2 Portátil (Opcional, Recomendado):** dê dois cliques em [`BAIXAR_FURMARK_PORTATIL.bat`](BAIXAR_FURMARK_PORTATIL.bat) para incluir o **FurMark 2.10.2 oficial** no pendrive dentro de `ferramentas\FurMark\`.
-3. **Executar via Interface Gráfica (Notebook / Desktop):** dê dois cliques em **[`FURYBENCH.bat`](FURYBENCH.bat)** (ou [`RODAR_BENCHMARK.bat`](RODAR_BENCHMARK.bat)) e escolha a aba **Notebook** ou **Desktop / Workstation** e o modo **Corporativo** ou **Pesado / Extremo**.
-4. **Teste Prático nos Softwares:** execute [`COPIAR_PARA_LOCAL.bat`](COPIAR_PARA_LOCAL.bat) para copiar a massa de dados para `C:\TesteMaquinas_Local` e siga o checklist de [`LEIA-ME.txt`](LEIA-ME.txt).
+1. **Baixe a Release Portátil (`v2.1.0`):** extraia `FURYBENCH_PRO_v2.1_Portatil_Completo_Tools.zip` (já vem com **FurMark 2** e **LibreHardwareMonitor** prontos) ou clone o repo e rode [`BAIXAR_FERRAMENTAS_PORTATEIS.bat`](BAIXAR_FERRAMENTAS_PORTATEIS.bat).
+2. **Massa de Dados (~1,53 GB):** baixe **`arquivos_pesados_v1.zip`** na aba **Releases** e extraia na raiz do projeto (ou execute [`GERAR_ARQUIVOS_PESADOS.bat`](GERAR_ARQUIVOS_PESADOS.bat) com Python 3.10+).
+3. **Executar via Launcher Dark Mode:** dê dois cliques em **[`FURYBENCH.bat`](FURYBENCH.bat)** (clique em **Elevar p/ Admin** para liberar sensores °C de CPU/NVMe e limpeza multi-usuário completa), escolha **Notebook** ou **Desktop / Workstation** e o modo **Corporativo** ou **Pesado / Extremo**.
+4. **Acompanhar a Frota:** abra [`resultados\DASHBOARD_FURYBENCH.html`](resultados/.gitkeep) pelo botão **Dashboard Geral** do Launcher ou pelo link no topo de qualquer relatório.
+5. **Teste Prático nos Softwares:** execute [`COPIAR_PARA_LOCAL.bat`](COPIAR_PARA_LOCAL.bat) para copiar a massa de dados para `C:\TesteMaquinas_Local` e siga o checklist de [`LEIA-ME.txt`](LEIA-ME.txt).
 
 ### Uso via Linha de Comando (`scripts/benchmark.ps1`)
 
 ```powershell
-# Perfil Desktop Corporativo (~6 min, com multi-abas reais + FurMark 2)
+# Perfil Desktop Corporativo (~6 min, com multi-abas reais + FurMark 2 + Win 7d + Sensores C)
 powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Desktop -Modo Corporativo
 
 # Perfil Desktop Pesado / Extremo (15 min burn-in)

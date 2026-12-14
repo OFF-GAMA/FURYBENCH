@@ -1,38 +1,53 @@
 ================================================================================
-  FURYBENCH PRO v2.0 — GUIA OPERACIONAL DE HOMOLOGAÇÃO (NOTEBOOK & DESKTOP)
+  FURYBENCH PRO v2.1 — GUIA OPERACIONAL DE HOMOLOGAÇÃO (NOTEBOOK & DESKTOP)
 ================================================================================
 
-Suíte portátil, dark-mode e autocontida para pendrive ou rede, com interface
+Suíte portátil, dark-mode e autocontida para pendrive ou rede, com Launcher
 para escolher o tipo de estação (NOTEBOOK ou DESKTOP / WORKSTATION), o modo
-(USO CORPORATIVO com multi-abas ou MODO PESADO / EXTREMO), FurMark 2 portátil
-integrado e relatório HTML preto com nota de 0 a 100 e veredito do que aguenta:
+(USO CORPORATIVO com multi-abas ou MODO PESADO / EXTREMO), Geeks3D FurMark 2,
+sensores térmicos LibreHardwareMonitor (°C), Auditoria Windows dos últimos 7 dias
+e Dashboard Geral Offline (resultados\DASHBOARD_FURYBENCH.html):
 
   1) LAUNCHER + BENCHMARK AUTOMÁTICO (FURYBENCH.bat ou RODAR_BENCHMARK.bat)
-  2) TESTE PRÁTICO NOS PROGRAMAS REAIS DA EMPRESA (Excel, Photoshop, AutoCAD...)
+  2) DASHBOARD GERAL DA FROTA (resultados\DASHBOARD_FURYBENCH.html)
+  3) TESTE PRÁTICO NOS PROGRAMAS REAIS DA EMPRESA (Excel, Photoshop, AutoCAD...)
 
 
 --------------------------------------------------------------------------------
 PASSO 1: PREPARAR E RODAR O FURYBENCH PRO NA MÁQUINA
 --------------------------------------------------------------------------------
-1. (Opcional p/ pendrive) Rode BAIXAR_FURMARK_PORTATIL.bat uma vez para baixar
-   o Geeks3D FurMark 2 oficial portátil (~34 MB) dentro de "ferramentas\FurMark\".
+1. (Opcional se baixou apenas o código-fonte) Rode BAIXAR_FERRAMENTAS_PORTATEIS.bat
+   para baixar FurMark 2.10.2 e LibreHardwareMonitor v0.9.6 com verificação
+   automática SHA-256 em "ferramentas\FurMark\" e "ferramentas\LibreHardwareMonitor\".
+   (Se você baixou o ZIP completo da Release v2.1.0, ambos já vêm incluídos!)
 2. Copie a pasta inteira para o pendrive ou pasta de rede.
 3. Na máquina que você quer avaliar, dê dois cliques em:
 
      FURYBENCH.bat   (ou RODAR_BENCHMARK.bat)
 
-   (Para limpar caches de OUTRAS contas em C:\Users\* e C:\Windows\Temp, use
-    o botão "Elevar p/ Admin" dentro do Launcher ou "Executar como administrador".)
+   DICA IMPORTANTE (RECOMENDADO): Clique em "Elevar p/ Admin" no Launcher!
+   Como Administrador, o FURYBENCH PRO v2.1 desbloqueia:
+     • Leitura completa de temperaturas (°C) de CPU, SSD/NVMe e Placa-Mãe
+       via LibreHardwareMonitor v0.9.6 (MPL-2.0) + curva térmica no gráfico;
+     • Limpeza segura de caches de OUTRAS contas em C:\Users\* e C:\Windows\Temp.
 4. No Launcher Dark Mode, escolha a aba NOTEBOOK ou DESKTOP e selecione:
-   - Opção "Limpar cache de outros usuarios (C:\Users\*)" já vem marcada por padrão
-     (varre Temp, Edge/Chrome/Brave/Opera/Firefox em todos os perfis, Teams e CrashDumps
-      sem nunca apagar Cookies, Senhas, Favoritos, Documentos ou Downloads).
+   - "Limpar cache de outros usuarios (C:\Users\*)" já vem marcada por padrão
+     (varre Temp, Edge/Chrome/Brave/Opera/Firefox em todos os perfis, Teams e
+      CrashDumps sem nunca apagar Cookies, Senhas, Favoritos, Documentos ou Downloads).
    - USO CORPORATIVO (~6 min): abre navegador isolado com 18 a 25 abas reais +
-     simula 24-32 abas SaaS/Excel/Teams 1080p/Docs + FurBench + FurMark 2 720p
+     simula 24-32 abas SaaS/Excel/Teams 1080p/Docs + FurBench + FurMark 2 720p.
    - MODO PESADO / EXTREMO (12-15+ min): burn-in máximo (CPU 64x64, RAM até 74%,
-     Disco 2 GB QD8/DB, FurBench 1080p e FurMark 2 Oficial Full HD 1080p 60s)
-5. O relatório HTML 100% Dark Mode abre SOZINHO ao final em "resultados\", com
-   Nota 0-100 por uso corporativo e listas claras do que VAI e NÃO VAI aguentar.
+     Disco 2 GB QD8/DB, FurBench 1080p e FurMark 2 Oficial Full HD 1080p 60s).
+5. O que o relatório HTML 100% Dark Mode mostra ao final (em "resultados\"):
+   - Nota Geral 0-100 + Nota por Uso Corporativo + O que VAI e NÃO VAI aguentar;
+   - Auditoria Windows (Últimos 7 Dias): desligamentos inesperados (Kernel-Power 41 /
+     EventLog 6008), Telas Azuis (BSOD 1001 + Minidump), desligamento térmico
+     (86/87/125), erros de disco/NTFS (7/11/51/55/129/153), TDR de vídeo (4101)
+     e falhas/travamentos de apps (1000/1002);
+   - Pico de Temperatura (°C) por componente (CPU, GPU, SSD/NVMe, ACPI) + gráfico SVG;
+   - Dashboard Geral Offline ("resultados\DASHBOARD_FURYBENCH.html"), atualizado a
+     cada teste com ranking de pico térmico (°C), alertas Windows 7d, filtros,
+     busca e link direto para cada relatório individual!
 
    Uso avançado via linha de comando (sem abrir o Launcher):
      powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Desktop -Modo Pesado
@@ -116,12 +131,10 @@ estará testando a velocidade do USB/rede e não da máquina!
 
 
 --------------------------------------------------------------------------------
-DICA BÔNUS: FERRAMENTAS GRATUITAS PARA ESTRESSE EXTREMO (OPCIONAL)
+CRÉDITOS E LICENÇAS DE FERRAMENTAS PORTÁTEIS INCLUÍDAS
 --------------------------------------------------------------------------------
-Se alguma máquina passar apertado no veredito ou você quiser testar GPU/CPU no limite
-por 10 minutos para ver se desliga ou superaquece:
-  - CPU Render  : Cinebench R23 / 2024 (gratuito na Microsoft Store)
-  - Disco       : CrystalDiskMark (versão Portable .zip)
-  - GPU / 3D    : Blender Benchmark (opendata.blender.org) ou FurMark
-  - Saúde Disco : CrystalDiskInfo (mostra se o SSD já está com vida útil gasta/erros SMART)
+- Geeks3D FurMark 2 (ferramentas\FurMark\EULA.txt)
+  https://www.geeks3d.com/furmark/
+- LibreHardwareMonitor v0.9.6 (ferramentas\LibreHardwareMonitor\LICENSE - MPL-2.0)
+  https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
 ================================================================================
