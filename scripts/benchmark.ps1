@@ -12,7 +12,14 @@
     [switch]$SemAltoDesempenho,
     [switch]$SemNavegadorAbas,
     [switch]$SemFurMarkOficial,
-    [switch]$SomenteUsuarioAtual
+    [switch]$SomenteUsuarioAtual,
+    [string]$Patrimonio = "",
+    [string]$Setor = "",
+    [string]$Tecnico = "",
+    [switch]$SomenteAuditoria,
+    [string]$PastaCentral = "",
+    [string]$WebhookUrl = "",
+    [switch]$AlertarSempre
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,6 +48,22 @@ if ([string]::IsNullOrEmpty($ScriptDir)) {
 $KitRoot = Split-Path -Parent $ScriptDir
 $ArqDir  = Join-Path $KitRoot "arquivos_pesados"
 $ResDir  = Join-Path $KitRoot "resultados"
+$CfgFile = Join-Path $KitRoot "furybench_config.json"
+
+if (Test-Path $CfgFile) {
+    try {
+        $cfgJson = Get-Content -Path $CfgFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($cfgJson) {
+            if ([string]::IsNullOrWhiteSpace($Tecnico) -and $cfgJson.TecnicoPadrao) { $Tecnico = [string]$cfgJson.TecnicoPadrao }
+            if ([string]::IsNullOrWhiteSpace($PastaCentral) -and $cfgJson.PastaCentral) { $PastaCentral = [string]$cfgJson.PastaCentral }
+            if ([string]::IsNullOrWhiteSpace($WebhookUrl) -and $cfgJson.WebhookUrl) { $WebhookUrl = [string]$cfgJson.WebhookUrl }
+            if (-not $AlertarSempre -and $cfgJson.AlertarSempre -eq $true) { $AlertarSempre = $true }
+        }
+    } catch {
+        Write-Warn "Configuracao '$CfgFile' ignorada (JSON invalido): $($_.Exception.Message)"
+    }
+}
+$ModoExecucao = if ($SomenteAuditoria) { "Raio-X" } else { $Modo }
 
 # Deteccao automatica de chassi (Notebook vs Desktop) e alimentacao AC/Bateria
 $ChassiDetectado = "Nao identificado"
@@ -103,13 +126,20 @@ $BenchStartTime = Get-Date
 
 try { Clear-Host } catch { }
 Write-Host "============================================================================" -ForegroundColor Cyan
-Write-Host ("  FURYBENCH PRO v2.1 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+if ($SomenteAuditoria) {
+    Write-Host ("  FURYBENCH PRO v3.0 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
+} else {
+    Write-Host ("  FURYBENCH PRO v3.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+}
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Info ("Pasta do Kit : " + $KitRoot)
 Write-Info ("Estacao      : $TipoEstacao (Detectado: $ChassiDetectado | $StatusBateria)")
-Write-Info ("Modo Ativo   : $Modo")
-if ($NaBateria) { Write-Warn "Notebook conectado na BATERIA! Plugue o carregador na tomada para evitar corte de potencia." }
-if ($Quick) { Write-Warn "Modo -Quick ativado (bateria calibrada acelerada + estresse reduzido para validacao rapida)." }
+Write-Info ("Modo Ativo   : $ModoExecucao")
+if (-not [string]::IsNullOrWhiteSpace($Patrimonio) -or -not [string]::IsNullOrWhiteSpace($Setor) -or -not [string]::IsNullOrWhiteSpace($Tecnico)) {
+    Write-Info ("Ativo TI     : Patrimonio=$($Patrimonio) | Setor=$($Setor) | Tecnico=$($Tecnico)")
+}
+if ($NaBateria -and -not $SomenteAuditoria) { Write-Warn "Notebook conectado na BATERIA! Plugue o carregador na tomada para evitar corte de potencia." }
+if ($Quick -and -not $SomenteAuditoria) { Write-Warn "Modo -Quick ativado (bateria calibrada acelerada + estresse reduzido para validacao rapida)." }
 
 # Detecta origem (disco local, pendrive ou rede)
 $OrigemKit = "Disco Local"
@@ -3461,29 +3491,30 @@ namespace KitBench
 }
 "@
 
-Write-Sec "1/8 - Carregando motores de benchmark (.NET + GPU DirectX)"
-Add-Type -TypeDefinition $coreCsharp -ReferencedAssemblies @("System.IO.Compression", "System.IO.Compression.FileSystem")
-Write-Ok "Motor principal KitBench.Core compilado."
-
-# Tenta carregar modulo opcional WPF 3D DirectX
 $Gpu3dAvailable = $false
 $RenderTier = 0
 $MaxTextureSize = "Desconhecido"
-if (-not $NoGui) {
-    try {
-        Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, System.Xaml -ErrorAction Stop
-        $RenderTier = [System.Windows.Media.RenderCapability]::Tier -shr 16
-        $mts = [System.Windows.Media.RenderCapability]::MaxHardwareTextureSize
-        $MaxTextureSize = "$($mts.Width)x$($mts.Height)"
+if (-not $SomenteAuditoria) {
+    Write-Sec "1/8 - Carregando motores de benchmark (.NET + GPU DirectX)"
+    Add-Type -TypeDefinition $coreCsharp -ReferencedAssemblies @("System.IO.Compression", "System.IO.Compression.FileSystem")
+    Write-Ok "Motor principal KitBench.Core compilado."
 
-        $wpfRefs = @(
-            ([System.Windows.Controls.Viewport3D].Assembly.Location),
-            ([System.Windows.Media.Media3D.MeshGeometry3D].Assembly.Location),
-            ([System.Windows.DependencyObject].Assembly.Location),
-            ([System.Xaml.XamlReader].Assembly.Location)
-        )
+    # Tenta carregar modulo opcional WPF 3D DirectX
+    if (-not $NoGui) {
+        try {
+            Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, System.Xaml -ErrorAction Stop
+            $RenderTier = [System.Windows.Media.RenderCapability]::Tier -shr 16
+            $mts = [System.Windows.Media.RenderCapability]::MaxHardwareTextureSize
+            $MaxTextureSize = "$($mts.Width)x$($mts.Height)"
 
-        $gpuCsharp = @"
+            $wpfRefs = @(
+                ([System.Windows.Controls.Viewport3D].Assembly.Location),
+                ([System.Windows.Media.Media3D.MeshGeometry3D].Assembly.Location),
+                ([System.Windows.DependencyObject].Assembly.Location),
+                ([System.Xaml.XamlReader].Assembly.Location)
+            )
+
+            $gpuCsharp = @"
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -3727,14 +3758,18 @@ namespace KitBench
     }
 }
 "@
-        Add-Type -TypeDefinition $gpuCsharp -ReferencedAssemblies $wpfRefs
-        $Gpu3dAvailable = $true
-        Write-Ok "Motor GPU 3D DirectX (WPF RenderTier $RenderTier, MaxTex $MaxTextureSize) pronto."
-    } catch {
-        Write-Warn "Modulo GPU 3D WPF nao carregou neste ambiente (seguindo sem janela 3D): $($_.Exception.Message)"
+            Add-Type -TypeDefinition $gpuCsharp -ReferencedAssemblies $wpfRefs
+            $Gpu3dAvailable = $true
+            Write-Ok "Motor GPU 3D DirectX (WPF RenderTier $RenderTier, MaxTex $MaxTextureSize) pronto."
+        } catch {
+            Write-Warn "Modulo GPU 3D WPF nao carregou neste ambiente (seguindo sem janela 3D): $($_.Exception.Message)"
+        }
+    } else {
+        Write-Info "Modo -NoGui ativo: teste de janela 3D sera pulado."
     }
 } else {
-    Write-Info "Modo -NoGui ativo: teste de janela 3D sera pulado."
+    Write-Sec "1/3 - Modo Raio-X 5s ativo (pulando compilacao de motores de estresse)"
+    $MaxTextureSize = "Modo Raio-X"
 }
 
 $IsAdmin = $false
@@ -3797,6 +3832,7 @@ function Get-WindowsWeeklyHealthReport {
     $thermEvts     = Safe-QueryWinEvents -LogName 'System' -Providers 'Microsoft-Windows-Kernel-Power' -Ids @(86, 87, 125) -Since $since -MaxEvents 50
     $diskCtrlEvts  = Safe-QueryWinEvents -LogName 'System' -Providers @('disk', 'Disk', 'stornvme', 'storahci', 'iaStorA', 'iaStorAC', 'iaStorV', 'nvme', 'SpacePort', 'volmgr', 'volsnap') -Ids @(7, 11, 51, 129, 153) -Since $since -MaxEvents 500
     $ntfsEvts      = Safe-QueryWinEvents -LogName 'System' -Providers @('Ntfs', 'Microsoft-Windows-Ntfs') -Ids @(55) -Since $since -MaxEvents 200
+    $wheaEvts      = Safe-QueryWinEvents -LogName 'System' -Providers 'Microsoft-Windows-WHEA-Logger' -Ids @(17, 18, 19, 20, 47) -Since $since -MaxEvents 100
     $tdrEvts       = Safe-QueryWinEvents -LogName 'System' -Providers 'Display' -Ids @(4101) -Since $since -MaxEvents 100
     $appCrashEvts  = Safe-QueryWinEvents -LogName 'Application' -Providers @('Application Error', 'Application Hang') -Ids @(1000, 1002) -Since $since -MaxEvents 300
     $normal1074    = Safe-QueryWinEvents -LogName 'System' -Providers 'User32' -Ids @(1074) -Since $since -MaxEvents 100
@@ -3822,6 +3858,7 @@ function Get-WindowsWeeklyHealthReport {
     $bsodCount           = [Math]::Max($bug1001Evts.Count, [Math]::Max($kp41WithBugcheck, $minidumpCount7d))
     $thermalShutdowns    = $thermEvts.Count
     $diskErrors          = $diskCtrlEvts.Count + $ntfsEvts.Count
+    $wheaErrors          = $wheaEvts.Count
     $gpuTdrCount         = $tdrEvts.Count
     $appCrashes          = $appCrashEvts.Count
     $normalShutdowns     = $normal1074.Count
@@ -3845,7 +3882,7 @@ function Get-WindowsWeeklyHealthReport {
 
     $status = "ESTAVEL"
     $statusColor = "#22C55E"
-    if ($thermalShutdowns -gt 0 -or $bsodCount -gt 0 -or $unexpectedShutdowns -ge 2 -or $diskErrors -ge 5) {
+    if ($thermalShutdowns -gt 0 -or $bsodCount -gt 0 -or $wheaErrors -gt 0 -or $unexpectedShutdowns -ge 2 -or $diskErrors -ge 5) {
         $status = "CRITICO"
         $statusColor = "#EF4444"
     } elseif ($unexpectedShutdowns -eq 1 -or $diskErrors -ge 1 -or $gpuTdrCount -ge 1 -or $appCrashes -ge 5) {
@@ -3856,13 +3893,14 @@ function Get-WindowsWeeklyHealthReport {
     $parts = New-Object System.Collections.Generic.List[string]
     if ($unexpectedShutdowns -gt 0) { $parts.Add("$unexpectedShutdowns desligamento(s) inesperado(s) [ID 41/6008]") }
     if ($bsodCount -gt 0)           { $parts.Add("$bsodCount BSOD/Tela Azul [ID 1001/Minidump]") }
+    if ($wheaErrors -gt 0)          { $parts.Add("$wheaErrors erro(s) hardware WHEA [ID 17/18/19/20/47]") }
     if ($thermalShutdowns -gt 0)    { $parts.Add("$thermalShutdowns desligamento(s) termico(s) [ID 86/87/125]") }
     if ($diskErrors -gt 0)          { $parts.Add("$diskErrors erro(s) de disco/controladora [ID 7/11/51/55/129/153]") }
     if ($gpuTdrCount -gt 0)         { $parts.Add("$gpuTdrCount reset(s) driver de video [TDR 4101]") }
     if ($appCrashes -gt 0)          { $parts.Add("$appCrashes falha(s)/travamento(s) de apps [ID 1000/1002]") }
 
     $summary = if ($parts.Count -eq 0) {
-        "Nenhum desligamento inesperado, BSOD, evento termico, erro de disco ou falha grave de aplicativo nos ultimos $LookbackDays dias."
+        "Nenhum desligamento inesperado, BSOD, erro WHEA, evento termico, erro de disco ou falha grave nos ultimos $LookbackDays dias."
     } else {
         "Ultimos $LookbackDays dias: " + ($parts -join "; ") + "."
     }
@@ -3870,6 +3908,7 @@ function Get-WindowsWeeklyHealthReport {
     $critRows = New-Object System.Collections.Generic.List[object]
     foreach ($e in $thermEvts)   { $critRows.Add((ConvertTo-WinHealthEventRow $e "Desligamento Termico" "CRITICO" "#EF4444")) }
     foreach ($e in $bug1001Evts) { $critRows.Add((ConvertTo-WinHealthEventRow $e "BSOD / BugCheck" "CRITICO" "#EF4444")) }
+    foreach ($e in $wheaEvts)    { $critRows.Add((ConvertTo-WinHealthEventRow $e "Erro Hardware (WHEA)" "CRITICO" "#EF4444")) }
     foreach ($e in $kp41Evts)    { $critRows.Add((ConvertTo-WinHealthEventRow $e "Desligamento Inesperado" "CRITICO" "#EF4444")) }
     foreach ($e in $ev6008Evts)  { $critRows.Add((ConvertTo-WinHealthEventRow $e "Desligamento Nao Planejado" "CRITICO" "#EF4444")) }
     foreach ($e in $tdrEvts)     { $critRows.Add((ConvertTo-WinHealthEventRow $e "Reset Driver Video (TDR)" "ATENCAO" "#F59E0B")) }
@@ -3902,11 +3941,204 @@ function Get-WindowsWeeklyHealthReport {
         MinidumpCount7d     = $minidumpCount7d
         ThermalShutdowns    = $thermalShutdowns
         DiskErrors          = $diskErrors
+        WheaErrors          = $wheaErrors
         GpuTdrCount         = $gpuTdrCount
         AppCrashes          = $appCrashes
         NormalShutdowns7d   = $normalShutdowns
         TopCrashingApps     = $topApps
         RecentEvents        = $merged
+    }
+}
+
+# =============================================================================
+# SAUDE DO ARMAZENAMENTO (SMART / DESGASTE %) & SAUDE DA BATERIA (NOTEBOOKS)
+# =============================================================================
+function Get-StorageAndBatteryHealth {
+    param(
+        $ThermalState,
+        [bool]$TemBateria
+    )
+    $lhmStorageLife = @{}
+    $lhmStorageWriteGb = @{}
+    if ($ThermalState -and $ThermalState.LhmAvailable -and $ThermalState.LhmComputer -ne $null) {
+        try {
+            foreach ($hw in $ThermalState.LhmComputer.Hardware) {
+                if ([string]$hw.HardwareType -ne 'Storage') { continue }
+                try { $hw.Update() } catch { }
+                $hwName = ([string]$hw.Name).Trim()
+                foreach ($s in $hw.Sensors) {
+                    if ($s.Value -eq $null) { continue }
+                    $stype = [string]$s.SensorType
+                    $sname = [string]$s.Name
+                    $v = [double]$s.Value
+                    if ($stype -eq 'Level' -and $sname -match 'Remaining Life|Life') {
+                        if ($v -ge 0.0 -and $v -le 100.0) { $lhmStorageLife[$hwName] = [Math]::Round($v, 0) }
+                    } elseif ($stype -eq 'Data' -and $sname -match 'Data Written|Total Bytes Written') {
+                        $lhmStorageWriteGb[$hwName] = [Math]::Round($v, 0)
+                    }
+                }
+            }
+        } catch { }
+    }
+
+    $diskList = New-Object System.Collections.Generic.List[object]
+    $minLife = -1
+    $totalSmartErrs = 0
+    $maxHours = -1
+    $worstHealth = "SAUDAVEL"
+    $worstColor = "#22C55E"
+
+    try {
+        $pds = @(Get-PhysicalDisk -ErrorAction Stop)
+        foreach ($pd in $pds) {
+            $name = ([string]$pd.FriendlyName).Trim()
+            $bus  = [string]$pd.BusType
+            $szGb = if ($pd.Size) { [Math]::Round([double]$pd.Size / 1GB, 0) } else { 0 }
+            $hSt  = [string]$pd.HealthStatus
+            $lifePct = -1
+            $errs = 0
+            $hrs = -1
+            $tempC = -1.0
+            $writtenTxt = "N/D"
+
+            try {
+                $rc = $pd | Get-StorageReliabilityCounter -ErrorAction Stop
+                if ($rc) {
+                    if ($rc.Wear -ne $null -and [double]$rc.Wear -ge 0 -and [double]$rc.Wear -le 100) {
+                        $lifePct = [int][Math]::Round([Math]::Max(0.0, 100.0 - [double]$rc.Wear), 0)
+                    }
+                    if ($rc.ReadErrorsTotal -ne $null) { $errs += [int]$rc.ReadErrorsTotal }
+                    if ($rc.WriteErrorsTotal -ne $null) { $errs += [int]$rc.WriteErrorsTotal }
+                    if ($rc.PowerOnHours -ne $null -and [int]$rc.PowerOnHours -ge 0) { $hrs = [int]$rc.PowerOnHours }
+                    if ($rc.Temperature -ne $null -and [double]$rc.Temperature -ge 15.0) { $tempC = [Math]::Round([double]$rc.Temperature, 1) }
+                }
+            } catch { }
+
+            if ($lifePct -lt 0) {
+                foreach ($kv in $lhmStorageLife.GetEnumerator()) {
+                    if ($name -like "*$($kv.Key)*" -or $kv.Key -like "*$name*" -or $lhmStorageLife.Count -eq 1) {
+                        $lifePct = [int]$kv.Value; break
+                    }
+                }
+            }
+            foreach ($kv in $lhmStorageWriteGb.GetEnumerator()) {
+                if ($name -like "*$($kv.Key)*" -or $kv.Key -like "*$name*" -or $lhmStorageWriteGb.Count -eq 1) {
+                    $writtenTxt = "$($kv.Value) GB gravados"; break
+                }
+            }
+
+            if ($lifePct -ge 0) {
+                if ($minLife -lt 0 -or $lifePct -lt $minLife) { $minLife = $lifePct }
+            }
+            $totalSmartErrs += $errs
+            if ($hrs -gt $maxHours) { $maxHours = $hrs }
+
+            if ($hSt -and $hSt -notin @('Healthy', 'Unknown', '')) {
+                $worstHealth = "CRITICO"; $worstColor = "#EF4444"
+            } elseif ($errs -gt 0 -or ($lifePct -ge 0 -and $lifePct -lt 20)) {
+                $worstHealth = "CRITICO"; $worstColor = "#EF4444"
+            } elseif ($lifePct -ge 0 -and $lifePct -lt 45 -and $worstHealth -ne "CRITICO") {
+                $worstHealth = "ATENCAO"; $worstColor = "#F59E0B"
+            }
+
+            $diskList.Add([PSCustomObject]@{
+                Nome        = $name
+                Barramento  = $bus
+                TamanhoGB   = $szGb
+                HealthWin   = if ($hSt) { $hSt } else { "OK" }
+                VidaUtilPct = $lifePct
+                ErrosSMART  = $errs
+                HorasLigado = $hrs
+                TempC       = $tempC
+                GravadoInfo = $writtenTxt
+            })
+        }
+    } catch {
+        try {
+            $wds = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop)
+            foreach ($wd in $wds) {
+                $szGb = if ($wd.Size) { [Math]::Round([double]$wd.Size / 1GB, 0) } else { 0 }
+                $diskList.Add([PSCustomObject]@{
+                    Nome = [string]$wd.Model; Barramento = [string]$wd.InterfaceType; TamanhoGB = $szGb
+                    HealthWin = [string]$wd.Status; VidaUtilPct = -1; ErrosSMART = 0; HorasLigado = -1; TempC = -1.0; GravadoInfo = "N/D"
+                })
+            }
+        } catch { }
+    }
+
+    $batHealthPct = -1.0
+    $batCycles = -1
+    $batDesignMwh = 0
+    $batFullMwh = 0
+    $batStatus = if ($TemBateria) { "N/D" } else { "Desktop / AC Direto" }
+    $batColor  = "#94A3B8"
+    $batMfg    = ""
+
+    if ($TemBateria) {
+        $tmpXml = Join-Path $env:TEMP ("fury_bat_" + [Guid]::NewGuid().ToString("N").Substring(0, 8) + ".xml")
+        try {
+            $null = & powercfg /batteryreport /xml /output "$tmpXml" 2>$null
+            if (Test-Path $tmpXml) {
+                [xml]$bXml = Get-Content -Path $tmpXml -Raw -Encoding UTF8
+                $batsXml = @($bXml.BatteryReport.Batteries.Battery)
+                $sumDesign = 0.0; $sumFull = 0.0; $maxCyc = -1
+                foreach ($bx in $batsXml) {
+                    $dc = 0.0; $fc = 0.0; $cy = -1
+                    $null = [double]::TryParse([string]$bx.DesignCapacity, [ref]$dc)
+                    $null = [double]::TryParse([string]$bx.FullChargeCapacity, [ref]$fc)
+                    $null = [int]::TryParse([string]$bx.CycleCount, [ref]$cy)
+                    if ($dc -gt 0 -and $fc -gt 0) {
+                        $sumDesign += $dc; $sumFull += $fc
+                    }
+                    if ($cy -gt $maxCyc) { $maxCyc = $cy }
+                    if (-not $batMfg -and $bx.Manufacturer) { $batMfg = ([string]$bx.Manufacturer).Trim() }
+                }
+                if ($sumDesign -gt 0 -and $sumFull -gt 0) {
+                    $batDesignMwh = [int]$sumDesign
+                    $batFullMwh = [int]$sumFull
+                    $batHealthPct = [Math]::Round([Math]::Min(100.0, ($sumFull / $sumDesign) * 100.0), 1)
+                }
+                if ($maxCyc -ge 0) { $batCycles = $maxCyc }
+            }
+        } catch {
+        } finally {
+            if (Test-Path $tmpXml) { Remove-Item $tmpXml -Force -ErrorAction SilentlyContinue }
+        }
+
+        if ($batHealthPct -lt 0) {
+            try {
+                $bStat = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop)
+                $bFull = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop)
+                $bCyc  = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount -ErrorAction SilentlyContinue)
+                if ($bStat.Count -gt 0 -and $bFull.Count -gt 0 -and $bStat[0].DesignedCapacity -gt 0) {
+                    $batDesignMwh = [int]$bStat[0].DesignedCapacity
+                    $batFullMwh = [int]$bFull[0].FullChargedCapacity
+                    $batHealthPct = [Math]::Round([Math]::Min(100.0, ([double]$batFullMwh / [double]$batDesignMwh) * 100.0), 1)
+                }
+                if ($bCyc.Count -gt 0 -and $bCyc[0].CycleCount -ne $null) { $batCycles = [int]$bCyc[0].CycleCount }
+            } catch { }
+        }
+
+        if ($batHealthPct -ge 80.0) { $batStatus = "SAUDAVEL"; $batColor = "#22C55E" }
+        elseif ($batHealthPct -ge 60.0) { $batStatus = "DESGASTE MODERADO"; $batColor = "#F59E0B" }
+        elseif ($batHealthPct -ge 0.0) { $batStatus = "TROCA RECOMENDADA"; $batColor = "#EF4444" }
+    }
+
+    return [PSCustomObject]@{
+        DiskHealthStatus     = $worstHealth
+        DiskHealthColor      = $worstColor
+        DiskRemainingLifePct = $minLife
+        DiskSmartErrors      = $totalSmartErrs
+        DiskPowerOnHours     = $maxHours
+        DiskDetails          = $diskList.ToArray()
+        HasBattery           = $TemBateria
+        BatteryHealthPct     = $batHealthPct
+        BatteryCycles        = $batCycles
+        BatteryDesignMwh     = $batDesignMwh
+        BatteryFullMwh       = $batFullMwh
+        BatteryManufacturer  = $batMfg
+        BatteryStatus        = $batStatus
+        BatteryColor         = $batColor
     }
 }
 
@@ -4020,10 +4252,16 @@ function Initialize-ThermalMonitor {
         [string]$KitRoot,
         [bool]$IsAdmin
     )
+    $pawnIoInstalled = $false
+    try {
+        $pawnIoInstalled = (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\PawnIO") -or ($null -ne (Get-Service -Name "PawnIO" -ErrorAction SilentlyContinue))
+    } catch { }
+
     $state = [PSCustomObject]@{
         LhmAvailable   = $false
         LhmComputer    = $null
         LhmNotes       = "LibreHardwareMonitor nao localizado em ferramentas\LibreHardwareMonitor\"
+        PawnIoInstalled = $pawnIoInstalled
         NvidiaSmiExe   = ""
         ProbeAcpi      = $false
         ProbePerfTz    = $false
@@ -4067,7 +4305,15 @@ function Initialize-ThermalMonitor {
             $comp.Open()
             $state.LhmComputer = $comp
             $state.LhmAvailable = $true
-            $state.LhmNotes = if ($IsAdmin) { "LibreHardwareMonitorLib v0.9.6 ativo (Admin)" } else { "LibreHardwareMonitorLib v0.9.6 ativo (conta padrao — CPU/NVMe podem exigir Admin)" }
+            if ($IsAdmin -and $pawnIoInstalled) {
+                $state.LhmNotes = "LibreHardwareMonitorLib v0.9.6 + PawnIO ativos (Admin)"
+            } elseif ($IsAdmin) {
+                $state.LhmNotes = "LibreHardwareMonitorLib v0.9.6 ativo (Admin — instale 'Driver CPU C (PawnIO)' no Launcher se CPU ficar N/D)"
+            } elseif ($pawnIoInstalled) {
+                $state.LhmNotes = "LibreHardwareMonitorLib v0.9.6 ativo (PawnIO presente — clique em 'Elevar p/ Admin' para ler CPU/NVMe)"
+            } else {
+                $state.LhmNotes = "LibreHardwareMonitorLib v0.9.6 ativo (conta padrao sem PawnIO — use 'Elevar p/ Admin' + 'Driver CPU C')"
+            }
         } catch {
             $state.LhmNotes = "Falha ao carregar LibreHardwareMonitorLib: $($_.Exception.Message)"
         }
@@ -4310,6 +4556,7 @@ function Get-ThermalSummary {
         PeakAcpiPhase      = if ($State) { $State.AcpiBucket.PeakPhase } else { "-" }
         SourcesLabel       = $sourcesTxt
         LhmNotes           = if ($State) { $State.LhmNotes } else { "" }
+        PawnIoInstalled    = if ($State) { [bool]$State.PawnIoInstalled } else { $false }
         StressSamples      = if ($State) { $State.StressSamples } else { @() }
     }
 }
@@ -4319,6 +4566,498 @@ function Close-ThermalMonitor($State) {
         try { $State.LhmComputer.Close() } catch { }
         $State.LhmComputer = $null
     }
+}
+
+# =============================================================================
+# AUDITORIA CORPORATIVA, REDE (100M vs 1G), DUAL-CHANNEL, PERIFERICOS & STARTUP
+# =============================================================================
+function Get-CorporateComplianceAudit {
+    param([bool]$IsAdmin)
+
+    # 1. RAM Single vs Dual-Channel
+    $sticksCount = 0; $totalSlots = 0
+    $ramChannelStatus = "Nao identificado"
+    $ramSingleAlert = $false
+    try {
+        $sticks = @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)
+        $sticksCount = $sticks.Count
+        $arr = Get-CimInstance -ClassName Win32_PhysicalMemoryArray -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($arr -and $arr.MemoryDevices) { $totalSlots = [int]$arr.MemoryDevices }
+        if ($sticksCount -eq 1 -and $totalSlots -ge 2) {
+            $ramChannelStatus = "Single-Channel (1/$totalSlots slots - ALERTA)"
+            $ramSingleAlert = $true
+        } elseif ($sticksCount -ge 2) {
+            $slotsTxt = if ($totalSlots -gt 0) { "$sticksCount/$totalSlots" } else { "$sticksCount" }
+            $ramChannelStatus = "Dual/Multi-Channel ($slotsTxt slots)"
+        } elseif ($sticksCount -eq 1) {
+            $ramChannelStatus = "1 modulo ($totalSlots slot(s))"
+        }
+    } catch { }
+
+    # 1.5 PnP combinado em chamada unica (SecurityDevices, Camera, Image, AudioEndpoint)
+    $pnpAll = @()
+    try { $pnpAll = @(Get-PnpDevice -Class SecurityDevices, Camera, Image, AudioEndpoint -Status OK -ErrorAction SilentlyContinue) } catch { }
+
+    # 2. TPM 2.0
+    $tpmStatus = "Nao detectado"
+    $tpmOk = $false
+    if ($IsAdmin) {
+        try {
+            $tpm = Get-CimInstance -Namespace root\cimv2\Security\MicrosoftTpm -ClassName Win32_Tpm -ErrorAction Stop | Select-Object -First 1
+            if ($tpm) {
+                $spec = ([string]$tpm.SpecVersion -replace ',.*', '').Trim()
+                if ($tpm.IsEnabled_InitialValue -and $tpm.IsActivated_InitialValue) {
+                    $tpmStatus = "Ativo (v$spec)"
+                    $tpmOk = $true
+                } else {
+                    $tpmStatus = "Desativado / Inativo (v$spec)"
+                }
+            }
+        } catch { }
+    }
+    if (-not $tpmOk) {
+        try {
+            $tpmDev = $pnpAll | Where-Object { $_.Class -eq 'SecurityDevices' -and $_.FriendlyName -match 'TPM|Trusted Platform' } | Select-Object -First 1
+            if ($tpmDev) {
+                $tpmStatus = if ($tpmDev.FriendlyName -match '2\.0') { "Ativo (TPM 2.0 PnP)" } else { "Ativo ($($tpmDev.FriendlyName))" }
+                $tpmOk = $true
+            }
+        } catch { }
+    }
+
+    # 3. Secure Boot
+    $secureBootStatus = "Nao verificado"
+    $secureBootOk = $false
+    try {
+        $sbReg = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State" -ErrorAction Stop
+        if ($sbReg.UEFISecureBootEnabled -eq 1) {
+            $secureBootStatus = "Ativo"
+            $secureBootOk = $true
+        } elseif ($sbReg.UEFISecureBootEnabled -eq 0) {
+            $secureBootStatus = "Desativado"
+        }
+    } catch {
+        try {
+            if (Confirm-SecureBootUEFI -ErrorAction Stop) {
+                $secureBootStatus = "Ativo"; $secureBootOk = $true
+            } else {
+                $secureBootStatus = "Desativado"
+            }
+        } catch { }
+    }
+
+    # 4. BitLocker (Unidade C:)
+    $bitLockerStatus = "Nao verificado"
+    $bitLockerOk = $false
+    if ($IsAdmin) {
+        try {
+            $ev = Get-CimInstance -Namespace root\cimv2\Security\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -ErrorAction Stop | Where-Object { $_.DriveLetter -eq 'C:' } | Select-Object -First 1
+            if ($ev) {
+                switch ([int]$ev.ProtectionStatus) {
+                    1 { $bitLockerStatus = "Protegido (Ativo)"; $bitLockerOk = $true }
+                    2 { $bitLockerStatus = "Em Andamento" }
+                    default { $bitLockerStatus = "Desativado" }
+                }
+            }
+        } catch { }
+    }
+    if ($bitLockerStatus -eq "Nao verificado") {
+        try {
+            $sh = New-Object -ComObject Shell.Application
+            $blCode = $sh.NameSpace("C:").Self.ExtendedProperty("System.Volume.BitLockerProtection")
+            switch ([int]$blCode) {
+                1 { $bitLockerStatus = "Protegido (Ativo)"; $bitLockerOk = $true }
+                2 { $bitLockerStatus = "Desativado" }
+                3 { $bitLockerStatus = "Criptografando" }
+                4 { $bitLockerStatus = "Descriptografando" }
+                5 { $bitLockerStatus = "Suspenso" }
+                6 { $bitLockerStatus = "Bloqueado" }
+                7 { $bitLockerStatus = "Aguardando Ativacao" }
+                8 { $bitLockerStatus = "Aguardando Ativacao" }
+                default { $bitLockerStatus = "Codigo $blCode" }
+            }
+        } catch { }
+    }
+
+    # 5. Antivirus / EDR (SecurityCenter2)
+    $avSummary = "Nenhum detectado"
+    $avProtected = $false
+    try {
+        $avs = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
+        $avParts = New-Object System.Collections.Generic.List[string]
+        foreach ($av in $avs) {
+            $stHex = [int]$av.productState
+            $isEnabled = ((($stHex -band 0xF000) -shr 12) -eq 1)
+            $lbl = if ($isEnabled) { $avProtected = $true; "$($av.displayName) (Ativo)" } else { "$($av.displayName) (Standby)" }
+            $avParts.Add($lbl)
+        }
+        if ($avParts.Count -gt 0) { $avSummary = ($avParts -join " | ") }
+    } catch {
+        $avSummary = "Nao acessivel via WMI"
+    }
+
+    # 6. Ativacao do Windows (consulta rapida sem travar)
+    $winActivationStatus = "Enterprise / Nao verificado"
+    $winActivated = $false
+    try {
+        $lics = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-98e3-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -Property Name, LicenseStatus, PartialProductKey -ErrorAction Stop | Where-Object { $_.LicenseStatus -gt 0 -or $_.PartialProductKey })
+        $licOk = $lics | Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1
+        if ($licOk) {
+            $winActivationStatus = "Ativado ($($licOk.Name))"
+            $winActivated = $true
+        } elseif ($lics.Count -gt 0) {
+            $l0 = $lics[0]
+            $winActivationStatus = switch ([int]$l0.LicenseStatus) {
+                2 { "Periodo de Graca (OOB)" }
+                5 { "Modo Notificacao (Sem Licenca)" }
+                default { "Status $($l0.LicenseStatus) ($($l0.Name))" }
+            }
+        }
+    } catch { }
+
+    # 7. Rede (100 Mbps vs 1 Gbps / Wi-Fi) + Ping Gateway (.NET rapido com fallback WMI)
+    $netAdapters = New-Object System.Collections.Generic.List[object]
+    $netLinkSummary = "Sem conexao ativa"
+    $netSlowAlert = $false
+    $gwIp = ""
+    try {
+        $dotNics = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
+            $_.OperationalStatus -eq 'Up' -and
+            $_.NetworkInterfaceType -notin @('Loopback', 'Tunnel') -and
+            $_.Description -notmatch 'Hyper-V|Virtual|VMware|VirtualBox|TAP-|WireGuard|ZeroTier|vEthernet|Loopback|Bluetooth|Wintun|Npcap|WAN Miniport'
+        })
+        foreach ($ad in $dotNics) {
+            $spBps = [int64]$ad.Speed
+            $ntStr = [string]$ad.NetworkInterfaceType
+            $isWired = ($ntStr -in @('Ethernet', 'GigabitEthernet', 'FastEthernetT', 'FastEthernetFx', 'Ethernet3Megabit') -or $ad.Name -match 'Ethernet|LAN')
+            $isSlow = ($isWired -and $spBps -gt 0 -and $spBps -lt 1000000000)
+            if ($isSlow) { $netSlowAlert = $true }
+            $spdFmt = if ($spBps -ge 1000000000) {
+                "$([Math]::Round($spBps / 1000000000.0, 1).ToString([System.Globalization.CultureInfo]::InvariantCulture) -replace '\.0$', '') Gbps"
+            } elseif ($spBps -ge 1000000) {
+                "$([Math]::Round($spBps / 1000000.0, 0)) Mbps"
+            } elseif ($spBps -gt 0) {
+                "$spBps bps"
+            } else {
+                "N/D"
+            }
+            $netAdapters.Add([PSCustomObject]@{
+                Nome      = [string]$ad.Name
+                Interface = [string]$ad.Description
+                LinkSpeed = $spdFmt
+                Media     = $ntStr
+                SlowAlert = $isSlow
+            })
+            if (-not $gwIp) {
+                try {
+                    $gObj = $ad.GetIPProperties().GatewayAddresses | Where-Object {
+                        $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and
+                        $_.Address.ToString() -ne '0.0.0.0'
+                    } | Select-Object -First 1
+                    if ($gObj) { $gwIp = $gObj.Address.ToString() }
+                } catch { }
+            }
+        }
+    } catch { }
+
+    if ($netAdapters.Count -eq 0) {
+        try {
+            $ups = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+            foreach ($ad in $ups) {
+                $spBps = [int64]$ad.Speed
+                $isWired = ([string]$ad.PhysicalMediaType -match '802\.3' -or $ad.Name -match 'Ethernet|LAN|Realtek PCIe|Intel\(R\) Ethernet')
+                $isSlow = ($isWired -and $spBps -gt 0 -and $spBps -lt 1000000000)
+                if ($isSlow) { $netSlowAlert = $true }
+                $netAdapters.Add([PSCustomObject]@{
+                    Nome      = [string]$ad.Name
+                    Interface = [string]$ad.InterfaceDescription
+                    LinkSpeed = [string]$ad.LinkSpeed
+                    Media     = [string]$ad.PhysicalMediaType
+                    SlowAlert = $isSlow
+                })
+            }
+        } catch {
+            $netLinkSummary = "Erro ao consultar adaptadores"
+        }
+    }
+    if ($netAdapters.Count -gt 0) {
+        $netLinkSummary = (@($netAdapters | ForEach-Object { "$($_.Nome): $($_.LinkSpeed)" }) -join " | ")
+    }
+
+    $gwLatencyMs = -1.0
+    $gwLossPct = -1
+    if (-not $gwIp) {
+        try {
+            $rt = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
+            if ($rt -and $rt.NextHop -and $rt.NextHop -ne '0.0.0.0') { $gwIp = [string]$rt.NextHop }
+        } catch { }
+    }
+    if ($gwIp) {
+        try {
+            $pinger = New-Object System.Net.NetworkInformation.Ping
+            $rtts = New-Object System.Collections.Generic.List[long]
+            $fails = 0
+            for ($p = 0; $p -lt 3; $p++) {
+                try {
+                    $rep = $pinger.Send($gwIp, 700)
+                    if ($rep.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) {
+                        $rtts.Add([long]$rep.RoundtripTime)
+                    } else { $fails++ }
+                } catch { $fails++ }
+            }
+            $pinger.Dispose()
+            $gwLossPct = [int][Math]::Round(($fails / 3.0) * 100.0, 0)
+            if ($rtts.Count -gt 0) {
+                $gwLatencyMs = [Math]::Round(($rtts | Measure-Object -Average).Average, 1)
+            }
+        } catch { }
+    }
+
+    # 8. Perifericos de Reuniao (Camera & Audio) via lista PnP ja coletada
+    $cameras = @($pnpAll | Where-Object { $_.Class -in @('Camera', 'Image') } | ForEach-Object { ([string]$_.FriendlyName).Trim() } | Where-Object { $_ })
+    $audioEndpoints = @($pnpAll | Where-Object { $_.Class -eq 'AudioEndpoint' } | ForEach-Object { ([string]$_.FriendlyName).Trim() } | Where-Object { $_ })
+
+    # 9. Programas na Inicializacao (Startup)
+    $startupItems = New-Object System.Collections.Generic.List[object]
+    try {
+        $stRaw = @(Get-CimInstance -ClassName Win32_StartupCommand -ErrorAction Stop)
+        foreach ($st in $stRaw) {
+            $cmdTxt = ([string]$st.Command -replace '\s+', ' ').Trim()
+            if ($cmdTxt.Length -gt 120) { $cmdTxt = $cmdTxt.Substring(0, 117) + "..." }
+            $startupItems.Add([PSCustomObject]@{
+                Nome        = ([string]$st.Name).Trim()
+                Comando     = $cmdTxt
+                Localizacao = ([string]$st.Location).Trim()
+            })
+        }
+    } catch { }
+
+    $pawnIoInstalled = $false
+    try {
+        $pawnIoInstalled = (Test-Path "$env:ProgramFiles\PawnIO\PawnIO.sys") -or (Test-Path "$env:SystemRoot\System32\drivers\PawnIO.sys") -or (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\PawnIO") -or ($null -ne (Get-Service -Name "PawnIO*" -ErrorAction SilentlyContinue))
+    } catch { }
+
+    return [PSCustomObject]@{
+        RamChannelStatus    = $ramChannelStatus
+        RamSingleAlert      = $ramSingleAlert
+        RamSticksCount      = $sticksCount
+        RamTotalSlots       = $totalSlots
+        TpmStatus           = $tpmStatus
+        TpmOk               = $tpmOk
+        SecureBootStatus    = $secureBootStatus
+        SecureBootOk        = $secureBootOk
+        BitLockerStatus     = $bitLockerStatus
+        BitLockerOk         = $bitLockerOk
+        AvSummary           = $avSummary
+        AvProtected         = $avProtected
+        WinActivationStatus = $winActivationStatus
+        WinActivated        = $winActivated
+        NetAdapters         = $netAdapters.ToArray()
+        NetLinkSummary      = $netLinkSummary
+        NetSlowAlert        = $netSlowAlert
+        GatewayIp           = $gwIp
+        GatewayLatencyMs    = $gwLatencyMs
+        GatewayLossPct      = $gwLossPct
+        CamerasCount        = $cameras.Count
+        CamerasList         = $cameras
+        AudioCount          = $audioEndpoints.Count
+        AudioList           = $audioEndpoints
+        StartupCount        = $startupItems.Count
+        StartupItems        = $startupItems.ToArray()
+        PawnIoInstalled     = $pawnIoInstalled
+    }
+}
+
+# =============================================================================
+# CSV RETRY + CONSOLIDACAO PASTA CENTRAL DE REDE + NOTIFICACAO WEBHOOK (v3.0)
+# =============================================================================
+function Append-FuryCsvRow {
+    param(
+        [string]$CsvPath,
+        [string]$CsvHeader,
+        [string]$CsvLine,
+        [string]$Stamp
+    )
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            $dir = Split-Path -Parent $CsvPath
+            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            if (-not (Test-Path $CsvPath)) {
+                [System.IO.File]::WriteAllText($CsvPath, $CsvHeader + "`r`n", $utf8Bom)
+            } else {
+                $existingFirst = (Get-Content -Path $CsvPath -TotalCount 1 -Encoding UTF8 -ErrorAction Stop)
+                if ($existingFirst -and ($existingFirst -ne $CsvHeader)) {
+                    $bakPath = Join-Path $dir ("comparativo_maquinas_backup_{0}.csv" -f $Stamp)
+                    Move-Item -Path $CsvPath -Destination $bakPath -Force
+                    [System.IO.File]::WriteAllText($CsvPath, $CsvHeader + "`r`n", $utf8Bom)
+                    Write-Warn "Comparativo CSV anterior movido para '$bakPath' devido a novas colunas."
+                }
+            }
+            [System.IO.File]::AppendAllText($CsvPath, $CsvLine + "`r`n", $utf8Bom)
+            return $true
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Milliseconds 350
+        }
+    }
+    return $false
+}
+
+function Send-FuryWebhookNotification {
+    param(
+        [string]$WebhookUrl,
+        [string]$Hostname,
+        [string]$Patrimonio,
+        [string]$Setor,
+        [string]$Tecnico,
+        [string]$TipoEstacao,
+        [string]$ModoExecucao,
+        [int]$ScoreGeral,
+        $WinHealth,
+        $ThermalSummary,
+        $StorageBat,
+        $Compliance,
+        [bool]$AlertarSempre
+    )
+    if ([string]::IsNullOrWhiteSpace($WebhookUrl)) { return }
+    $hasCritical = ($WinHealth.Status -eq "CRITICO" -or $WinHealth.WheaErrors -gt 0 -or $ThermalSummary.PeakOverallC -ge 87.0 -or $StorageBat.DiskHealthStatus -eq "CRITICO")
+    $hasWarning  = ($WinHealth.Status -ne "ESTAVEL" -or $ThermalSummary.PeakOverallC -ge 85.0 -or $StorageBat.DiskHealthStatus -ne "SAUDAVEL" -or ($StorageBat.HasBattery -and $StorageBat.BatteryHealthPct -ge 0 -and $StorageBat.BatteryHealthPct -lt 60.0) -or $Compliance.NetSlowAlert)
+    if (-not $AlertarSempre -and -not $hasWarning -and -not $hasCritical) {
+        Write-Info "Webhook : nenhum alerta critico encontrado (envio suprimido — use -AlertarSempre se desejar notificar sempre)."
+        return
+    }
+
+    $sevLabel = if ($hasCritical) { "CRITICO" } elseif ($hasWarning) { "ATENCAO" } else { "INFORMATIVO" }
+    $colorDec = if ($hasCritical) { 15680580 } elseif ($hasWarning) { 16096779 } else { 2278750 }
+    $colorHex = if ($hasCritical) { "EF4444" } elseif ($hasWarning) { "F59E0B" } else { "22C55E" }
+
+    $picoTxt  = if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1) C ($($ThermalSummary.PeakComponent))" } else { "N/D" }
+    $ssdTxt   = if ($StorageBat.DiskRemainingLifePct -ge 0) { "$($StorageBat.DiskHealthStatus) ($($StorageBat.DiskRemainingLifePct)% vida)" } else { $StorageBat.DiskHealthStatus }
+    $batTxt   = if ($StorageBat.HasBattery -and $StorageBat.BatteryHealthPct -ge 0) { "$(Fmt-Inv $StorageBat.BatteryHealthPct 1)% ($($StorageBat.BatteryStatus))" } elseif ($StorageBat.HasBattery) { "N/D" } else { "AC Direto" }
+    $notaTxt  = if ($ScoreGeral -ge 0) { "$ScoreGeral/100" } else { "Raio-X 5s" }
+    $ativoTxt = @($Patrimonio, $Setor, $Tecnico) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    $metaStr  = if ($ativoTxt.Count -gt 0) { " | " + ($ativoTxt -join " / ") } else { "" }
+
+    $msgSummary = "Maquina: $Hostname$metaStr | Modo: $TipoEstacao/$ModoExecucao | Nota: $notaTxt | Pico: $picoTxt | Win7d: $($WinHealth.Status) (Desl:$($WinHealth.UnexpectedShutdowns), BSOD:$($WinHealth.BsodCount), WHEA:$($WinHealth.WheaErrors), Disco:$($WinHealth.DiskErrors)) | SSD: $ssdTxt | Bateria: $batTxt | Rede: $($Compliance.NetLinkSummary)"
+
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $payloadObj = $null
+        if ($WebhookUrl -match 'discord(?:app)?\.com/api/webhooks') {
+            $payloadObj = @{
+                username = "FURYBENCH PRO v3.0"
+                embeds   = @(@{
+                    title       = "[$sevLabel] FURYBENCH PRO - $Hostname ($TipoEstacao / $ModoExecucao)"
+                    description = $WinHealth.Summary
+                    color       = $colorDec
+                    fields      = @(
+                        @{ name = "Nota / Modo"; value = $notaTxt; inline = $true },
+                        @{ name = "Pico Termico"; value = $picoTxt; inline = $true },
+                        @{ name = "Win 7d + WHEA"; value = "$($WinHealth.Status) (Desl:$($WinHealth.UnexpectedShutdowns) BSOD:$($WinHealth.BsodCount) WHEA:$($WinHealth.WheaErrors) Disco:$($WinHealth.DiskErrors))"; inline = $false },
+                        @{ name = "SSD & Bateria"; value = "SSD: $ssdTxt | Bat: $batTxt"; inline = $true },
+                        @{ name = "Rede"; value = $Compliance.NetLinkSummary; inline = $true }
+                    )
+                    timestamp   = (Get-Date).ToUniversalTime().ToString("o")
+                })
+            }
+        } elseif ($WebhookUrl -match 'webhook\.office\.com|office365\.com|logic\.azure\.com|powerplatform') {
+            $payloadObj = @{
+                "@type"      = "MessageCard"
+                "@context"   = "http://schema.org/extensions"
+                themeColor   = $colorHex
+                summary      = "FURYBENCH [$sevLabel] $Hostname"
+                title        = "FURYBENCH PRO v3.0 [$sevLabel] - $Hostname$metaStr"
+                text         = $msgSummary
+                sections     = @(@{
+                    facts = @(
+                        @{ name = "Estacao / Modo"; value = "$TipoEstacao / $ModoExecucao ($notaTxt)" },
+                        @{ name = "Windows 7 Dias"; value = $WinHealth.Summary },
+                        @{ name = "Pico Termico"; value = $picoTxt },
+                        @{ name = "SSD / Bateria"; value = "$ssdTxt | $batTxt" },
+                        @{ name = "Rede / RAM"; value = "$($Compliance.NetLinkSummary) | $($Compliance.RamChannelStatus)" }
+                    )
+                })
+            }
+        } else {
+            $payloadObj = @{
+                source        = "FURYBENCH PRO v3.0"
+                severity      = $sevLabel
+                timestamp     = (Get-Date).ToString("o")
+                hostname      = $Hostname
+                patrimonio    = $Patrimonio
+                setor         = $Setor
+                tecnico       = $Tecnico
+                estacao       = $TipoEstacao
+                modo          = $ModoExecucao
+                score_geral   = $ScoreGeral
+                pico_temp_c   = $ThermalSummary.PeakOverallC
+                win7d_status  = $WinHealth.Status
+                win7d_resumo  = $WinHealth.Summary
+                win7d_deslig  = $WinHealth.UnexpectedShutdowns
+                win7d_bsod    = $WinHealth.BsodCount
+                win7d_whea    = $WinHealth.WheaErrors
+                win7d_disco   = $WinHealth.DiskErrors
+                ssd_status    = $StorageBat.DiskHealthStatus
+                ssd_vida_pct  = $StorageBat.DiskRemainingLifePct
+                bat_vida_pct  = $StorageBat.BatteryHealthPct
+                rede_link     = $Compliance.NetLinkSummary
+                ram_canal     = $Compliance.RamChannelStatus
+                summary_text  = $msgSummary
+            }
+        }
+
+        $jsonBody = ConvertTo-Json -InputObject $payloadObj -Depth 6 -Compress
+        $utf8Bytes = [System.Text.Encoding]::UTF8.GetBytes($jsonBody)
+        $null = Invoke-RestMethod -Uri $WebhookUrl -Method Post -Body $utf8Bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 10
+        Write-Ok "Webhook : Notificacao [$sevLabel] enviada com sucesso!"
+    } catch {
+        Write-Warn "Webhook : Falha ao enviar notificacao ($($_.Exception.Message))."
+    }
+}
+
+function Sync-CentralShareAndNotify {
+    param(
+        [string]$PastaCentral,
+        [string]$LocalHtmlPath,
+        [string]$CsvHeader,
+        [string]$CsvLine,
+        [string]$Stamp,
+        [string]$WebhookUrl,
+        [string]$Hostname,
+        [string]$Patrimonio,
+        [string]$Setor,
+        [string]$Tecnico,
+        [string]$TipoEstacao,
+        [string]$ModoExecucao,
+        [int]$ScoreGeral,
+        $WinHealth,
+        $ThermalSummary,
+        $StorageBat,
+        $Compliance,
+        [bool]$AlertarSempre
+    )
+    if (-not [string]::IsNullOrWhiteSpace($PastaCentral)) {
+        try {
+            if (-not (Test-Path $PastaCentral)) {
+                New-Item -ItemType Directory -Path $PastaCentral -Force -ErrorAction Stop | Out-Null
+            }
+            $destHtml = Join-Path $PastaCentral (Split-Path -Leaf $LocalHtmlPath)
+            Copy-Item -Path $LocalHtmlPath -Destination $destHtml -Force
+            $centralCsv  = Join-Path $PastaCentral "comparativo_maquinas.csv"
+            $centralDash = Join-Path $PastaCentral "DASHBOARD_FURYBENCH.html"
+            $null = Append-FuryCsvRow -CsvPath $centralCsv -CsvHeader $CsvHeader -CsvLine $CsvLine -Stamp $Stamp
+            Update-FuryBenchDashboard -CsvPath $centralCsv -DashboardPath $centralDash
+            Write-Ok "Pasta Central: Laudo e Dashboard da empresa atualizados em '$PastaCentral'"
+        } catch {
+            Write-Warn "Pasta Central: Nao foi possivel gravar em '$PastaCentral' ($($_.Exception.Message))."
+        }
+    }
+
+    Send-FuryWebhookNotification -WebhookUrl $WebhookUrl -Hostname $Hostname -Patrimonio $Patrimonio -Setor $Setor `
+        -Tecnico $Tecnico -TipoEstacao $TipoEstacao -ModoExecucao $ModoExecucao -ScoreGeral $ScoreGeral `
+        -WinHealth $WinHealth -ThermalSummary $ThermalSummary -StorageBat $StorageBat `
+        -Compliance $Compliance -AlertarSempre $AlertarSempre
 }
 
 # =============================================================================
@@ -4371,13 +5110,13 @@ function Update-FuryBenchDashboard {
             RAM_GB              = Parse-InvNum (Get-Col $parts 'RAM_GB') 0
             Disco_C_Tipo        = Get-Col $parts 'Disco_C_Tipo'
             GPU                 = Get-Col $parts 'GPU'
-            Score_Geral         = [int](Parse-InvNum (Get-Col $parts 'Score_Geral') 0)
-            Nota_Corporativo    = [int](Parse-InvNum (Get-Col $parts 'Nota_Corporativo') 0)
-            Teto_Sustentavel    = [double](Parse-InvNum (Get-Col $parts 'Teto_Sustentavel_Pct') 0)
-            Estab_Termica       = [double](Parse-InvNum (Get-Col $parts 'Estabilidade_Termica_Pct') 0)
-            Limpeza_MB          = [double](Parse-InvNum (Get-Col $parts 'Limpeza_MB_Liberados') 0)
-            FurMark2_Score      = [int](Parse-InvNum (Get-Col $parts 'FurMark2_Score') 0)
-            FurMark2_FPS        = [int](Parse-InvNum (Get-Col $parts 'FurMark2_FPS') 0)
+            Score_Geral         = [int](Parse-InvNum (Get-Col $parts 'Score_Geral' '-1') -1)
+            Nota_Corporativo    = [int](Parse-InvNum (Get-Col $parts 'Nota_Corporativo' '-1') -1)
+            Teto_Sustentavel    = [double](Parse-InvNum (Get-Col $parts 'Teto_Sustentavel_Pct' '0') 0)
+            Estab_Termica       = [double](Parse-InvNum (Get-Col $parts 'Estabilidade_Termica_Pct' '0') 0)
+            Limpeza_MB          = [double](Parse-InvNum (Get-Col $parts 'Limpeza_MB_Liberados' '0') 0)
+            FurMark2_Score      = [int](Parse-InvNum (Get-Col $parts 'FurMark2_Score' '0') 0)
+            FurMark2_FPS        = [int](Parse-InvNum (Get-Col $parts 'FurMark2_FPS' '0') 0)
             Pico_CPU_C          = [double](Parse-InvNum (Get-Col $parts 'Pico_CPU_C' '-1') -1)
             Pico_GPU_C          = [double](Parse-InvNum (Get-Col $parts 'Pico_GPU_C' '-1') -1)
             Pico_SSD_C          = [double](Parse-InvNum (Get-Col $parts 'Pico_SSD_C' '-1') -1)
@@ -4385,14 +5124,30 @@ function Update-FuryBenchDashboard {
             Status_Termico      = Get-Col $parts 'Status_Termico' 'N/D'
             Fonte_Termica       = Get-Col $parts 'Fonte_Termica' ''
             Win7d_Status        = Get-Col $parts 'Win7d_Status' 'N/D'
-            Win7d_Desligamentos = [int](Parse-InvNum (Get-Col $parts 'Win7d_Desligamentos_Inesperados') 0)
-            Win7d_BSOD          = [int](Parse-InvNum (Get-Col $parts 'Win7d_BSOD') 0)
-            Win7d_Termico       = [int](Parse-InvNum (Get-Col $parts 'Win7d_Termico') 0)
-            Win7d_Erros_Disco   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Erros_Disco') 0)
-            Win7d_Erros_Video   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Erros_Video') 0)
-            Win7d_Crashes_App   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Crashes_App') 0)
+            Win7d_Desligamentos = [int](Parse-InvNum (Get-Col $parts 'Win7d_Desligamentos_Inesperados' '0') 0)
+            Win7d_BSOD          = [int](Parse-InvNum (Get-Col $parts 'Win7d_BSOD' '0') 0)
+            Win7d_Termico       = [int](Parse-InvNum (Get-Col $parts 'Win7d_Termico' '0') 0)
+            Win7d_Erros_Disco   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Erros_Disco' '0') 0)
+            Win7d_Erros_Video   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Erros_Video' '0') 0)
+            Win7d_Crashes_App   = [int](Parse-InvNum (Get-Col $parts 'Win7d_Crashes_App' '0') 0)
+            Win7d_WHEA          = [int](Parse-InvNum (Get-Col $parts 'Win7d_WHEA' '0') 0)
             Relatorio_HTML      = Get-Col $parts 'Relatorio_HTML' ''
             Recomendacao        = Get-Col $parts 'Recomendacao_Corporativa' ''
+            Patrimonio          = Get-Col $parts 'Patrimonio' ''
+            Setor               = Get-Col $parts 'Setor' ''
+            Tecnico             = Get-Col $parts 'Tecnico' ''
+            SSD_Saude           = Get-Col $parts 'SSD_Saude' 'N/D'
+            SSD_Vida_Util_Pct   = [int](Parse-InvNum (Get-Col $parts 'SSD_Vida_Util_Pct' '-1') -1)
+            SSD_Erros_SMART     = [int](Parse-InvNum (Get-Col $parts 'SSD_Erros_SMART' '0') 0)
+            Bateria_Saude_Pct   = [double](Parse-InvNum (Get-Col $parts 'Bateria_Saude_Pct' '-1') -1)
+            Bateria_Ciclos      = [int](Parse-InvNum (Get-Col $parts 'Bateria_Ciclos' '-1') -1)
+            RAM_Canal           = Get-Col $parts 'RAM_Canal' 'N/D'
+            TPM_Status          = Get-Col $parts 'TPM_Status' 'N/D'
+            SecureBoot_Status   = Get-Col $parts 'SecureBoot_Status' 'N/D'
+            BitLocker_Status    = Get-Col $parts 'BitLocker_Status' 'N/D'
+            Antivirus_Resumo    = Get-Col $parts 'Antivirus_Resumo' 'N/D'
+            Rede_Link           = Get-Col $parts 'Rede_Link' 'N/D'
+            Startup_Qtd         = [int](Parse-InvNum (Get-Col $parts 'Startup_Qtd' '0') 0)
         })
     }
 
@@ -4408,19 +5163,19 @@ function Update-FuryBenchDashboard {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v2.1 - Dashboard Geral da Frota</title>
+<title>FURYBENCH PRO v3.0 - Dashboard Geral da Frota</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 22px; }
-  .wrap { max-width: 1320px; margin: 0 auto; }
+  .wrap { max-width: 1380px; margin: 0 auto; }
   .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; padding: 20px 24px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
   .header h1 { margin: 0 0 6px 0; font-size: 22px; color: #F8FAFC; }
   .header .sub { color: #94A3B8; font-size: 13px; }
   .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; border: 1px solid rgba(56,189,248,0.4); background: rgba(14,165,233,0.12); color: #38BDF8; margin-bottom: 8px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; margin-bottom: 18px; }
   .kpi { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 15px 17px; }
   .kpi-lbl { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; }
-  .kpi-val { font-size: 26px; font-weight: 800; margin: 6px 0 3px 0; color: #F8FAFC; }
+  .kpi-val { font-size: 25px; font-weight: 800; margin: 6px 0 3px 0; color: #F8FAFC; }
   .kpi-sub { font-size: 12px; color: #94A3B8; }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 16px; margin-bottom: 18px; }
   .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
@@ -4435,8 +5190,8 @@ function Update-FuryBenchDashboard {
   .btn-pill { background: #111827; color: #CBD5E1; border: 1px solid #334155; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .btn-pill.active { background: #1D4ED8; color: #FFFFFF; border-color: #60A5FA; }
   .table-wrap { overflow-x: auto; border: 1px solid #1E293B; border-radius: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; color: #E2E8F0; }
-  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid #1E293B; vertical-align: top; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: #E2E8F0; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid #1E293B; vertical-align: top; }
   th { background: #131B2A; color: #94A3B8; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; cursor: pointer; user-select: none; white-space: nowrap; }
   th:hover { color: #38BDF8; }
   .badge { padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; }
@@ -4450,9 +5205,9 @@ function Update-FuryBenchDashboard {
 <div class="wrap">
   <div class="header">
     <div>
-      <div class="pill">FURYBENCH PRO v2.1 &mdash; DASHBOARD OFFLINE DA FROTA</div>
-      <h1>Acompanhamento de Temperaturas (&deg;C), Saude Windows 7d e Notas</h1>
-      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (100% Offline / Sem Internet)</div>
+      <div class="pill">FURYBENCH PRO v3.0 &mdash; DASHBOARD ENTERPRISE DA FROTA</div>
+      <h1>Monitoramento de Temperaturas (&deg;C), Saude SSD/Bateria, Windows 7d e Conformidade</h1>
+      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (86 KPIs | 100% Offline)</div>
     </div>
     <div>
       <button class="btn-pill" onclick="resetFilters()">Limpar Filtros</button>
@@ -4467,15 +5222,15 @@ function Update-FuryBenchDashboard {
       <div id="tempBars"></div>
     </div>
     <div class="card">
-      <h2>Notas de Desempenho (0&ndash;100) &amp; Status Windows 7d</h2>
+      <h2>Notas (0&ndash;100) &amp; Status Windows 7d / Raio-X</h2>
       <div id="scoreBars"></div>
     </div>
   </div>
 
   <div class="card">
-    <h2>Historico Completo de Testes &amp; Relatorios</h2>
+    <h2>Historico Completo de Avaliacoes, Auditorias Raio-X &amp; Laudos</h2>
     <div class="filters">
-      <input type="text" id="txtSearch" placeholder="Buscar maquina, CPU, GPU ou usuario..." oninput="renderAll()">
+      <input type="text" id="txtSearch" placeholder="Buscar maquina, patrimonio, setor, tecnico, CPU ou GPU..." oninput="renderAll()">
       <select id="selStation" onchange="renderAll()">
         <option value="ALL">Estacao: Todas</option>
         <option value="Desktop">Desktop</option>
@@ -4485,10 +5240,13 @@ function Update-FuryBenchDashboard {
         <option value="ALL">Modo: Todos</option>
         <option value="Corporativo">Corporativo</option>
         <option value="Pesado">Pesado</option>
+        <option value="Raio-X">Raio-X (5s)</option>
       </select>
       <button class="btn-pill active" id="fAll" onclick="setQuickFilter('ALL')">Todos</button>
       <button class="btn-pill" id="fWinAlert" onclick="setQuickFilter('WIN_ALERT')">Alertas Windows 7d</button>
+      <button class="btn-pill" id="fHwAlert" onclick="setQuickFilter('HW_ALERT')">Alertas SSD / Bat / Rede</button>
       <button class="btn-pill" id="fHot" onclick="setQuickFilter('HOT')">Pico &ge; 80&deg;C</button>
+      <button class="btn-pill" id="fRaioX" onclick="setQuickFilter('RAIOX')">Somente Raio-X</button>
       <button class="btn-pill" id="fLow" onclick="setQuickFilter('LOW')">Nota &lt; 70</button>
     </div>
     <div class="table-wrap">
@@ -4496,12 +5254,13 @@ function Update-FuryBenchDashboard {
         <thead>
           <tr>
             <th onclick="sortBy('Data_Hora')">Data &#x21D5;</th>
-            <th onclick="sortBy('Maquina')">Maquina / Hardware &#x21D5;</th>
+            <th onclick="sortBy('Maquina')">Maquina / Patrimonio / Hardware &#x21D5;</th>
             <th onclick="sortBy('Tipo_Estacao')">Estacao / Modo &#x21D5;</th>
-            <th onclick="sortBy('Score_Geral')">Nota Geral / Corp &#x21D5;</th>
-            <th onclick="sortBy('Pico_Geral_C')">Pico Termico (&deg;C) &#x21D5;</th>
-            <th onclick="sortBy('Win7d_Status')">Windows 7d &#x21D5;</th>
-            <th onclick="sortBy('Teto_Sustentavel')">Teto % / Limpeza &#x21D5;</th>
+            <th onclick="sortBy('Score_Geral')">Nota &#x21D5;</th>
+            <th onclick="sortBy('Pico_Geral_C')">Pico (&deg;C) &#x21D5;</th>
+            <th onclick="sortBy('SSD_Saude')">SSD / Bateria &#x21D5;</th>
+            <th onclick="sortBy('Rede_Link')">Conformidade &amp; Rede &#x21D5;</th>
+            <th onclick="sortBy('Win7d_Status')">Windows 7d + WHEA &#x21D5;</th>
             <th>Relatorio</th>
           </tr>
         </thead>
@@ -4510,7 +5269,7 @@ function Update-FuryBenchDashboard {
     </div>
   </div>
 
-  <div class="footer">FURYBENCH PRO v2.1 | Dashboard Offline consolidado a partir de resultados\comparativo_maquinas.csv</div>
+  <div class="footer">FURYBENCH PRO v3.0 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
 </div>
 
 <script>
@@ -4534,6 +5293,7 @@ function tempColor(t) {
   return '#22C55E';
 }
 function scoreColor(s) {
+  if (s < 0) return '#38BDF8';
   if (s >= 75) return '#22C55E';
   if (s >= 60) return '#F59E0B';
   return '#EF4444';
@@ -4544,10 +5304,17 @@ function winBadge(st) {
   if (st === 'ESTAVEL') return '<span class="badge" style="background:rgba(34,197,94,0.16);color:#22C55E;">ESTAVEL</span>';
   return '<span class="badge" style="background:rgba(148,163,184,0.16);color:#94A3B8;">' + esc(st || 'N/D') + '</span>';
 }
+function hasHwAlert(r) {
+  const slowNet = /100\s*Mbps|10\s*Mbps/i.test(r.Rede_Link || '');
+  const lowBat  = (typeof r.Bateria_Saude_Pct === 'number' && r.Bateria_Saude_Pct >= 0 && r.Bateria_Saude_Pct < 60);
+  const badSsd  = (r.SSD_Saude === 'CRITICO' || r.SSD_Saude === 'ATENCAO' || r.SSD_Erros_SMART > 0);
+  const singleRam = /Single-Channel/i.test(r.RAM_Canal || '');
+  return slowNet || lowBat || badSsd || singleRam || (r.Win7d_WHEA > 0);
+}
 function setQuickFilter(mode) {
   quickFilter = mode;
-  ['fAll','fWinAlert','fHot','fLow'].forEach(id => document.getElementById(id).classList.remove('active'));
-  const map = { ALL:'fAll', WIN_ALERT:'fWinAlert', HOT:'fHot', LOW:'fLow' };
+  ['fAll','fWinAlert','fHwAlert','fHot','fRaioX','fLow'].forEach(id => document.getElementById(id).classList.remove('active'));
+  const map = { ALL:'fAll', WIN_ALERT:'fWinAlert', HW_ALERT:'fHwAlert', HOT:'fHot', RAIOX:'fRaioX', LOW:'fLow' };
   if (map[mode]) document.getElementById(map[mode]).classList.add('active');
   renderAll();
 }
@@ -4575,10 +5342,12 @@ function getFiltered() {
     if (st !== 'ALL' && r.Tipo_Estacao !== st) return false;
     if (md !== 'ALL' && r.Modo_Teste !== md) return false;
     if (quickFilter === 'WIN_ALERT' && r.Win7d_Status === 'ESTAVEL') return false;
+    if (quickFilter === 'HW_ALERT' && !hasHwAlert(r)) return false;
     if (quickFilter === 'HOT' && !(r.Pico_Geral_C >= 80)) return false;
-    if (quickFilter === 'LOW' && !(r.Score_Geral < 70)) return false;
+    if (quickFilter === 'RAIOX' && r.Modo_Teste !== 'Raio-X') return false;
+    if (quickFilter === 'LOW' && !(r.Score_Geral >= 0 && r.Score_Geral < 70)) return false;
     if (q) {
-      const hay = (r.Maquina + ' ' + r.CPU + ' ' + r.GPU + ' ' + r.Usuario + ' ' + r.Modo_Teste).toLowerCase();
+      const hay = (r.Maquina + ' ' + (r.Patrimonio || '') + ' ' + (r.Setor || '') + ' ' + (r.Tecnico || '') + ' ' + r.CPU + ' ' + r.GPU + ' ' + r.Usuario + ' ' + r.Modo_Teste).toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -4594,19 +5363,21 @@ function fmtT(v) { return (typeof v === 'number' && v >= 15) ? (v.toFixed(1) + '
 function renderAll() {
   const rows = getFiltered();
   const uniqueMachines = new Set(rows.map(r => r.Maquina)).size;
-  const avgScore = rows.length ? Math.round(rows.reduce((s, r) => s + (r.Score_Geral || 0), 0) / rows.length) : 0;
-  const avgCorp  = rows.length ? Math.round(rows.reduce((s, r) => s + (r.Nota_Corporativo || 0), 0) / rows.length) : 0;
+  const scoredRows = rows.filter(r => typeof r.Score_Geral === 'number' && r.Score_Geral >= 0);
+  const avgScore = scoredRows.length ? Math.round(scoredRows.reduce((s, r) => s + r.Score_Geral, 0) / scoredRows.length) : -1;
+  const avgCorp  = scoredRows.length ? Math.round(scoredRows.reduce((s, r) => s + (r.Nota_Corporativo >= 0 ? r.Nota_Corporativo : 0), 0) / scoredRows.length) : -1;
   const hotRow   = rows.reduce((best, r) => (r.Pico_Geral_C > (best ? best.Pico_Geral_C : -1) ? r : best), null);
   const maxTemp  = (hotRow && hotRow.Pico_Geral_C >= 15) ? hotRow.Pico_Geral_C : -1;
   const winAlertRows = rows.filter(r => r.Win7d_Status === 'CRITICO' || r.Win7d_Status === 'ATENCAO');
   const winAlertMachines = new Set(winAlertRows.map(r => r.Maquina)).size;
+  const hwAlertCount = rows.filter(hasHwAlert).length;
   const sumMbCleaned = rows.reduce((s, r) => s + (r.Limpeza_MB || 0), 0);
 
   document.getElementById('kpiRow').innerHTML = `
     <div class="kpi"><div class="kpi-lbl">Testes / Maquinas</div><div class="kpi-val">${rows.length} <span style="font-size:15px;color:#94A3B8;font-weight:600;">(${uniqueMachines} PCs)</span></div><div class="kpi-sub">Total no historico filtrado: ${RAW_ROWS.length}</div></div>
-    <div class="kpi"><div class="kpi-lbl">Nota Media da Frota</div><div class="kpi-val" style="color:${scoreColor(avgScore)};">${avgScore}<span style="font-size:14px;color:#64748B;">/100</span></div><div class="kpi-sub">Corporativa media: <strong>${avgCorp}/100</strong></div></div>
-    <div class="kpi"><div class="kpi-lbl">Maior Pico Termico</div><div class="kpi-val" style="color:${tempColor(maxTemp)};">${maxTemp >= 15 ? maxTemp.toFixed(1) + '&deg;C' : 'N/D'}</div><div class="kpi-sub">${maxTemp >= 15 ? esc(hotRow.Maquina + ' (' + hotRow.Modo_Teste + ')') : 'Execute como Admin p/ sensores'}</div></div>
-    <div class="kpi"><div class="kpi-lbl">Alertas Windows (7d)</div><div class="kpi-val" style="color:${winAlertMachines > 0 ? '#F59E0B' : '#22C55E'};">${winAlertMachines} <span style="font-size:15px;color:#94A3B8;font-weight:600;">PC(s)</span></div><div class="kpi-sub">${winAlertRows.length} execucao(oes) com alerta 7d</div></div>
+    <div class="kpi"><div class="kpi-lbl">Nota Media Benchmarks</div><div class="kpi-val" style="color:${avgScore >= 0 ? scoreColor(avgScore) : '#38BDF8'};">${avgScore >= 0 ? avgScore + '<span style="font-size:14px;color:#64748B;">/100</span>' : 'Raio-X'}</div><div class="kpi-sub">${avgCorp >= 0 ? 'Corp media: <strong>' + avgCorp + '/100</strong> (' + scoredRows.length + ' bench)' : 'Apenas auditorias Raio-X'}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Maior Pico Termico</div><div class="kpi-val" style="color:${tempColor(maxTemp)};">${maxTemp >= 15 ? maxTemp.toFixed(1) + '&deg;C' : 'N/D'}</div><div class="kpi-sub">${maxTemp >= 15 ? esc(hotRow.Maquina + ' (' + hotRow.Modo_Teste + ')') : 'Admin + PawnIO para CPU/NVMe'}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Alertas Windows (7d)</div><div class="kpi-val" style="color:${winAlertMachines > 0 ? '#F59E0B' : '#22C55E'};">${winAlertMachines} <span style="font-size:15px;color:#94A3B8;font-weight:600;">PC(s)</span></div><div class="kpi-sub">${winAlertRows.length} log(s) c/ alerta | HW: ${hwAlertCount}</div></div>
     <div class="kpi"><div class="kpi-lbl">Lixo Removido (Total)</div><div class="kpi-val" style="color:#38BDF8;">${sumMbCleaned.toFixed(1)} <span style="font-size:15px;">MB</span></div><div class="kpi-sub">Limpeza segura multi-usuario</div></div>
   `;
 
@@ -4619,34 +5390,44 @@ function renderAll() {
     return `<div class="bar-row">
       <div class="bar-meta"><span><strong>${esc(r.Maquina)}</strong> <span class="muted">(${esc(r.Modo_Teste)} | ${esc(r.Data_Hora)})</span></span><span style="color:${col};font-weight:700;">${r.Pico_Geral_C >= 15 ? r.Pico_Geral_C.toFixed(1)+'&deg;C' : 'N/D'}</span></div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${col};"></div></div>
-      <div class="muted" style="margin-top:2px;">${det} | Estab. Termica: ${r.Estab_Termica}%</div>
+      <div class="muted" style="margin-top:2px;">${det}</div>
     </div>`;
   }).join('') : '<div class="muted">Nenhum registro para exibir.</div>';
 
   const scoreSlice = [...rows].slice(0, 12);
   document.getElementById('scoreBars').innerHTML = scoreSlice.length ? scoreSlice.map(r => {
+    const isRx = r.Score_Geral < 0;
     const col = scoreColor(r.Score_Geral);
+    const valTxt = isRx ? 'RAIO-X 5s' : `${r.Score_Geral}/100 <span class="muted">(Corp ${r.Nota_Corporativo})</span>`;
+    const barW = isRx ? 100 : Math.min(100, Math.max(4, r.Score_Geral));
     return `<div class="bar-row">
-      <div class="bar-meta"><span><strong>${esc(r.Maquina)}</strong> ${winBadge(r.Win7d_Status)}</span><span style="color:${col};font-weight:700;">${r.Score_Geral}/100 <span class="muted">(Corp ${r.Nota_Corporativo})</span></span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(4, r.Score_Geral))}%;background:${col};"></div></div>
+      <div class="bar-meta"><span><strong>${esc(r.Maquina)}</strong> ${winBadge(r.Win7d_Status)}</span><span style="color:${col};font-weight:700;">${valTxt}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${barW}%;background:${col};"></div></div>
     </div>`;
   }).join('') : '<div class="muted">Nenhum registro para exibir.</div>';
 
   document.getElementById('tblBody').innerHTML = rows.length ? rows.map(r => {
     const safeFile = (r.Relatorio_HTML && /^[a-zA-Z0-9_.\-]+\.html$/i.test(r.Relatorio_HTML)) ? encodeURI(r.Relatorio_HTML) : '';
     const linkHtml = safeFile ? `<a class="btn-open" href="${safeFile}">Abrir &nearr;</a>` : '<span class="muted">Legado</span>';
-    const winStats = `Desl:${r.Win7d_Desligamentos} | BSOD:${r.Win7d_BSOD} | Term:${r.Win7d_Termico} | Disco:${r.Win7d_Erros_Disco} | TDR:${r.Win7d_Erros_Video} | App:${r.Win7d_Crashes_App}`;
+    const metaParts = [r.Patrimonio ? 'Pat:' + r.Patrimonio : '', r.Setor ? 'Set:' + r.Setor : '', r.Tecnico ? 'Tec:' + r.Tecnico : ''].filter(Boolean);
+    const metaHtml = metaParts.length ? `<br><span style="color:#7DD3FC;font-size:11px;">${esc(metaParts.join(' | '))}</span>` : '';
+    const notaHtml = r.Score_Geral >= 0 ? `<strong style="color:${scoreColor(r.Score_Geral)};font-size:14.5px;">${r.Score_Geral}</strong><span class="muted">/100</span><br><span class="muted">Corp: ${r.Nota_Corporativo}/100</span>` : `<span class="badge" style="background:rgba(56,189,248,0.14);color:#38BDF8;">RAIO-X</span><br><span class="muted">Auditoria 5s</span>`;
+    const ssdCol = r.SSD_Saude === 'CRITICO' ? '#EF4444' : (r.SSD_Saude === 'ATENCAO' ? '#F59E0B' : '#22C55E');
+    const ssdLifeTxt = r.SSD_Vida_Util_Pct >= 0 ? ` (${r.SSD_Vida_Util_Pct}% vida)` : '';
+    const batTxt = r.Bateria_Saude_Pct >= 0 ? `Bat: ${r.Bateria_Saude_Pct.toFixed(0)}% (${r.Bateria_Ciclos >= 0 ? r.Bateria_Ciclos + ' cic' : 'N/D'})` : 'Desktop AC';
+    const winStats = `Desl:${r.Win7d_Desligamentos} BSOD:${r.Win7d_BSOD} WHEA:${r.Win7d_WHEA || 0} Disco:${r.Win7d_Erros_Disco} TDR:${r.Win7d_Erros_Video} App:${r.Win7d_Crashes_App}`;
     return `<tr>
       <td style="white-space:nowrap;">${esc(r.Data_Hora)}</td>
-      <td><strong>${esc(r.Maquina)}</strong> <span class="muted">(${esc(r.Usuario)})</span><br><span class="muted">${esc(r.CPU)} | ${r.RAM_GB} GB | ${esc(r.Disco_C_Tipo)}</span></td>
+      <td><strong>${esc(r.Maquina)}</strong> <span class="muted">(${esc(r.Usuario)})</span>${metaHtml}<br><span class="muted">${esc(r.CPU)} | ${r.RAM_GB} GB | ${esc(r.Disco_C_Tipo)}</span></td>
       <td><strong>${esc(r.Tipo_Estacao)}</strong><br><span class="muted">${esc(r.Modo_Teste)}</span></td>
-      <td><strong style="color:${scoreColor(r.Score_Geral)};font-size:15px;">${r.Score_Geral}</strong><span class="muted">/100</span><br><span class="muted">Corp: ${r.Nota_Corporativo}/100</span></td>
-      <td><strong style="color:${tempColor(r.Pico_Geral_C)};font-size:15px;">${fmtT(r.Pico_Geral_C)}</strong><br><span class="muted">CPU:${fmtT(r.Pico_CPU_C)} GPU:${fmtT(r.Pico_GPU_C)} SSD:${fmtT(r.Pico_SSD_C)}</span></td>
+      <td>${notaHtml}</td>
+      <td><strong style="color:${tempColor(r.Pico_Geral_C)};font-size:14px;">${fmtT(r.Pico_Geral_C)}</strong><br><span class="muted">CPU:${fmtT(r.Pico_CPU_C)} GPU:${fmtT(r.Pico_GPU_C)} SSD:${fmtT(r.Pico_SSD_C)}</span></td>
+      <td><strong style="color:${ssdCol};">${esc(r.SSD_Saude)}${esc(ssdLifeTxt)}</strong><br><span class="muted">${esc(batTxt)} | SMART:${r.SSD_Erros_SMART}</span></td>
+      <td><span class="muted">${esc(r.RAM_Canal)}<br>TPM:${esc(r.TPM_Status)} | SB:${esc(r.SecureBoot_Status)}<br>BL:${esc(r.BitLocker_Status)}<br>Rede:${esc(r.Rede_Link)}</span></td>
       <td>${winBadge(r.Win7d_Status)}<br><span class="muted">${esc(winStats)}</span></td>
-      <td><strong>${r.Teto_Sustentavel}%</strong><br><span class="muted">Lixo: ${r.Limpeza_MB} MB</span></td>
       <td>${linkHtml}</td>
     </tr>`;
-  }).join('') : '<tr><td colspan="8" style="text-align:center;color:#94A3B8;padding:24px;">Nenhum teste encontrado para o filtro selecionado.</td></tr>';
+  }).join('') : '<tr><td colspan="9" style="text-align:center;color:#94A3B8;padding:24px;">Nenhum teste encontrado para o filtro selecionado.</td></tr>';
 }
 
 renderAll();
@@ -4663,44 +5444,11 @@ renderAll();
 # =============================================================================
 # 2. PREPARACAO E OTIMIZACAO DA MAQUINA (LIMPEZA SEGURA + ALTO DESEMPENHO)
 # =============================================================================
-Write-Sec "2/8 - Preparando maquina (Limpeza segura + Modo Alto Desempenho)"
-
-$CleanupSummary = New-Object KitBench.CleanupSummary
-$CleanupStatusNote = "Pulada por parametro"
-if (-not $SemOtimizacao -and -not $SemLimpeza) {
-    $allUsersCleanup = (-not $SomenteUsuarioAtual)
-    $usersRootDir = Split-Path -Parent $env:USERPROFILE
-    $scopeTxt = if ($allUsersCleanup) { "todos os perfis acessiveis em $usersRootDir (multi-usuario)" } else { "somente usuario atual ($env:USERNAME)" }
-    Write-Info "Executando limpeza segura ($scopeTxt): Temp, CrashDumps, WER, Teams e navegadores..."
-    $winTempDir = Join-Path $env:SystemRoot "Temp"
-    $CleanupSummary = [KitBench.Runner]::RunSafeCleanup($env:TEMP, $env:LOCALAPPDATA, $winTempDir, $env:ProgramData, $usersRootDir, $env:USERPROFILE, $allUsersCleanup)
-    Write-Ok ("Limpeza concluida: {0} arquivos removidos ({1} MB liberados) | {2} perfis limpos | {3} em uso pulados." -f `
-        $CleanupSummary.TotalFilesRemoved, $CleanupSummary.TotalMBFreed, $CleanupSummary.ProfilesCleaned, $CleanupSummary.TotalSkipped)
-    foreach ($cat in $CleanupSummary.Categories) {
-        if ($cat.FilesRemoved -gt 0 -or $cat.SkippedLocked -gt 0) {
-            $catMb = [Math]::Round($cat.BytesFreed / 1MB, 1)
-            Write-Info ("   - {0}: {1} removidos ({2} MB), {3} pulados" -f $cat.Name, $cat.FilesRemoved, $catMb, $cat.SkippedLocked)
-        }
-    }
-    foreach ($up in $CleanupSummary.UserProfiles) {
-        if ($up.AccessGranted) {
-            if ($up.FilesRemoved -gt 0 -or $up.IsCurrentUser) {
-                Write-Info ("   - Usuario [{0}] ({1}): {2} removidos ({3} MB), {4} em uso" -f $up.UserName, $up.StatusNote, $up.FilesRemoved, $up.MBFreed, $up.SkippedLocked)
-            }
-        } else {
-            Write-Warn ("   - Usuario [{0}]: {1}" -f $up.UserName, $up.StatusNote)
-        }
-    }
-    if ($CleanupSummary.ProfilesDenied -gt 0 -and -not $IsAdmin) {
-        Write-Warn "   $($CleanupSummary.ProfilesDenied) perfil(is) de outros usuarios exigem privilegio de Administrador. Use 'Elevar p/ Admin' no Launcher."
-    } elseif (-not $IsAdmin) {
-        Write-Info "   (Dica: executar como Administrador libera tambem C:\Windows\Temp e caches de outros perfis.)"
-    }
-    $CleanupStatusNote = "Executada em $($CleanupSummary.ProfilesCleaned) perfil(is) ($scopeTxt) — Documentos, Downloads, Cookies, Senhas e Lixeira preservados"
-} else {
-    Write-Info "Limpeza automatica pulada por parametro (-SemOtimizacao / -SemLimpeza)."
+$CleanupSummary = [PSCustomObject]@{
+    TotalFilesRemoved = 0; TotalMBFreed = 0.0; ProfilesCleaned = 0; ProfilesScanned = 0; TotalSkipped = 0; ProfilesDenied = 0
+    Categories = @(); UserProfiles = @()
 }
-
+$CleanupStatusNote = "Pulada por parametro"
 $PowerPlanAntes = "Nao verificado"
 $PowerPlanDepois = "Nao verificado"
 $PowerActionStatus = "Mantido plano atual"
@@ -4709,71 +5457,112 @@ try {
     if ($pwrOut -match "\((.+)\)") { $PowerPlanAntes = $Matches[1].Trim() }
 } catch { }
 
-if (-not $SemOtimizacao -and -not $SemAltoDesempenho) {
-    $highPerfGuid = $null
-    $schemeActivated = $false
-    $overlayApplied = $false
-    $guidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-
-    try {
-        $listLines = @(& powercfg /list 2>$null)
-        foreach ($ln in $listLines) {
-            if ($ln -match "Alto desempenho|High performance|Desempenho M[aá]ximo|Ultimate Performance") {
-                if ($ln -match $guidPattern) {
-                    $highPerfGuid = $Matches[0]
-                    break
-                }
+if (-not $SomenteAuditoria) {
+    Write-Sec "2/8 - Preparando maquina (Limpeza segura + Modo Alto Desempenho)"
+    $CleanupSummary = New-Object KitBench.CleanupSummary
+    if (-not $SemOtimizacao -and -not $SemLimpeza) {
+        $allUsersCleanup = (-not $SomenteUsuarioAtual)
+        $usersRootDir = Split-Path -Parent $env:USERPROFILE
+        $scopeTxt = if ($allUsersCleanup) { "todos os perfis acessiveis em $usersRootDir (multi-usuario)" } else { "somente usuario atual ($env:USERNAME)" }
+        Write-Info "Executando limpeza segura ($scopeTxt): Temp, CrashDumps, WER, Teams e navegadores..."
+        $winTempDir = Join-Path $env:SystemRoot "Temp"
+        $CleanupSummary = [KitBench.Runner]::RunSafeCleanup($env:TEMP, $env:LOCALAPPDATA, $winTempDir, $env:ProgramData, $usersRootDir, $env:USERPROFILE, $allUsersCleanup)
+        Write-Ok ("Limpeza concluida: {0} arquivos removidos ({1} MB liberados) | {2} perfis limpos | {3} em uso pulados." -f `
+            $CleanupSummary.TotalFilesRemoved, $CleanupSummary.TotalMBFreed, $CleanupSummary.ProfilesCleaned, $CleanupSummary.TotalSkipped)
+        foreach ($cat in $CleanupSummary.Categories) {
+            if ($cat.FilesRemoved -gt 0 -or $cat.SkippedLocked -gt 0) {
+                $catMb = [Math]::Round($cat.BytesFreed / 1MB, 1)
+                Write-Info ("   - {0}: {1} removidos ({2} MB), {3} pulados" -f $cat.Name, $cat.FilesRemoved, $catMb, $cat.SkippedLocked)
             }
         }
-
-        if ($highPerfGuid) {
-            $null = & powercfg /setactive $highPerfGuid 2>$null
-            if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
-        } else {
-            $stdHigh = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
-            $null = & powercfg /setactive $stdHigh 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                $schemeActivated = $true
+        foreach ($up in $CleanupSummary.UserProfiles) {
+            if ($up.AccessGranted) {
+                if ($up.FilesRemoved -gt 0 -or $up.IsCurrentUser) {
+                    Write-Info ("   - Usuario [{0}] ({1}): {2} removidos ({3} MB), {4} em uso" -f $up.UserName, $up.StatusNote, $up.FilesRemoved, $up.MBFreed, $up.SkippedLocked)
+                }
             } else {
-                $dupOut = (& powercfg /duplicatescheme $stdHigh 2>$null) -join " "
-                if ($dupOut -match $guidPattern) {
-                    $dupGuid = $Matches[0]
-                    $null = & powercfg /setactive $dupGuid 2>$null
-                    if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
-                }
+                Write-Warn ("   - Usuario [{0}]: {1}" -f $up.UserName, $up.StatusNote)
             }
         }
-    } catch { }
-
-    $overlayApplied = [KitBench.Runner]::TrySetBestPerformanceOverlay()
-    try {
-        $null = & powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 2>$null
-        $null = & powercfg /setactive SCHEME_CURRENT 2>$null
-    } catch { }
-
-    try {
-        $pwrAfterOut = (& powercfg /getactivescheme 2>$null) -join " "
-        if ($pwrAfterOut -match "\((.+)\)") { $PowerPlanDepois = $Matches[1].Trim() }
-    } catch { $PowerPlanDepois = $PowerPlanAntes }
-
-    if ($schemeActivated) {
-        if ($PowerPlanAntes -eq $PowerPlanDepois) {
-            $PowerActionStatus = "Ja estava em '$PowerPlanDepois' (confirmado)"
-        } else {
-            $PowerActionStatus = "Alterado para '$PowerPlanDepois'"
+        if ($CleanupSummary.ProfilesDenied -gt 0 -and -not $IsAdmin) {
+            Write-Warn "   $($CleanupSummary.ProfilesDenied) perfil(is) de outros usuarios exigem privilegio de Administrador. Use 'Elevar p/ Admin' no Launcher."
+        } elseif (-not $IsAdmin) {
+            Write-Info "   (Dica: executar como Administrador libera tambem C:\Windows\Temp e caches de outros perfis.)"
         }
-        if ($overlayApplied) { $PowerActionStatus += " + Overlay 'Melhor Desempenho'" }
-        Write-Ok "Plano de Energia : $PowerPlanAntes -> $PowerPlanDepois ($PowerActionStatus)"
-    } elseif ($overlayApplied) {
-        $PowerActionStatus = "Overlay 'Melhor Desempenho' (Windows 11) + CPU 100% AC aplicados"
-        Write-Ok "Plano de Energia : $PowerPlanDepois ($PowerActionStatus)"
+        $CleanupStatusNote = "Executada em $($CleanupSummary.ProfilesCleaned) perfil(is) ($scopeTxt) — Documentos, Downloads, Cookies, Senhas e Lixeira preservados"
     } else {
-        $PowerActionStatus = "Nao foi possivel trocar o plano automaticamente (mantido '$PowerPlanDepois')"
-        Write-Warn $PowerActionStatus
+        Write-Info "Limpeza automatica pulada por parametro (-SemOtimizacao / -SemLimpeza)."
+    }
+
+    if (-not $SemOtimizacao -and -not $SemAltoDesempenho) {
+        $highPerfGuid = $null
+        $schemeActivated = $false
+        $overlayApplied = $false
+        $guidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+
+        try {
+            $listLines = @(& powercfg /list 2>$null)
+            foreach ($ln in $listLines) {
+                if ($ln -match "Alto desempenho|High performance|Desempenho M[aá]ximo|Ultimate Performance") {
+                    if ($ln -match $guidPattern) {
+                        $highPerfGuid = $Matches[0]
+                        break
+                    }
+                }
+            }
+
+            if ($highPerfGuid) {
+                $null = & powercfg /setactive $highPerfGuid 2>$null
+                if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
+            } else {
+                $stdHigh = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+                $null = & powercfg /setactive $stdHigh 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                    $schemeActivated = $true
+                } else {
+                    $dupOut = (& powercfg /duplicatescheme $stdHigh 2>$null) -join " "
+                    if ($dupOut -match $guidPattern) {
+                        $dupGuid = $Matches[0]
+                        $null = & powercfg /setactive $dupGuid 2>$null
+                        if ($LASTEXITCODE -eq 0) { $schemeActivated = $true }
+                    }
+                }
+            }
+        } catch { }
+
+        $overlayApplied = [KitBench.Runner]::TrySetBestPerformanceOverlay()
+        try {
+            $null = & powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 2>$null
+            $null = & powercfg /setactive SCHEME_CURRENT 2>$null
+        } catch { }
+
+        try {
+            $pwrAfterOut = (& powercfg /getactivescheme 2>$null) -join " "
+            if ($pwrAfterOut -match "\((.+)\)") { $PowerPlanDepois = $Matches[1].Trim() }
+        } catch { $PowerPlanDepois = $PowerPlanAntes }
+
+        if ($schemeActivated) {
+            if ($PowerPlanAntes -eq $PowerPlanDepois) {
+                $PowerActionStatus = "Ja estava em '$PowerPlanDepois' (confirmado)"
+            } else {
+                $PowerActionStatus = "Alterado para '$PowerPlanDepois'"
+            }
+            if ($overlayApplied) { $PowerActionStatus += " + Overlay 'Melhor Desempenho'" }
+            Write-Ok "Plano de Energia : $PowerPlanAntes -> $PowerPlanDepois ($PowerActionStatus)"
+        } elseif ($overlayApplied) {
+            $PowerActionStatus = "Overlay 'Melhor Desempenho' (Windows 11) + CPU 100% AC aplicados"
+            Write-Ok "Plano de Energia : $PowerPlanDepois ($PowerActionStatus)"
+        } else {
+            $PowerActionStatus = "Nao foi possivel trocar o plano automaticamente (mantido '$PowerPlanDepois')"
+            Write-Warn $PowerActionStatus
+        }
+    } else {
+        $PowerPlanDepois = $PowerPlanAntes
+        Write-Info "Troca automatica de energia pulada (-SemOtimizacao / -SemAltoDesempenho). Plano: $PowerPlanDepois"
     }
 } else {
+    $CleanupStatusNote = "Modo Raio-X (nao altera arquivos nem plano de energia)"
     $PowerPlanDepois = $PowerPlanAntes
-    Write-Info "Troca automatica de energia pulada (-SemOtimizacao / -SemAltoDesempenho). Plano: $PowerPlanDepois"
 }
 
 $TempBench = Join-Path $env:TEMP ("KitTesteMaquinas_Bench_" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -4783,9 +5572,9 @@ $ThermalState = $null
 
 try {
     # =========================================================================
-    # 3. INVENTARIO DE HARDWARE + PLANO DE ENERGIA
+    # 3. INVENTARIO + AUDITORIA WINDOWS 7D + SSD/BATERIA + CONFORMIDADE TI
     # =========================================================================
-    Write-Sec "3/8 - Coletando inventario completo de hardware"
+    Write-Sec $(if ($SomenteAuditoria) { "2/3 - Coletando hardware, SSD/Bateria, Windows 7d e Conformidade TI" } else { "3/8 - Coletando inventario completo, saude Windows 7d e conformidade TI" })
 
     $Hostname = $env:COMPUTERNAME
     $Usuario  = $env:USERNAME
@@ -4822,13 +5611,20 @@ try {
     }
     if ($CpuCores -le 0) { $CpuCores = [Math]::Max(1, [int]($CpuThreads / 2)) }
 
-    $memStats = [KitBench.Runner]::GetMemoryBytes()
-    $RamTotalBytes = $memStats[0]
-    $RamAvailBytes = $memStats[1]
+    $RamTotalBytes = 0L
+    $RamAvailBytes = 0L
+    if (-not $SomenteAuditoria) {
+        $memStats = [KitBench.Runner]::GetMemoryBytes()
+        $RamTotalBytes = $memStats[0]
+        $RamAvailBytes = $memStats[1]
+    }
     if ($RamTotalBytes -le 0) {
         try {
             $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
             $RamTotalBytes = [long]$cs.TotalPhysicalMemory
+        } catch { }
+        try {
+            if ($os -and $os.FreePhysicalMemory) { $RamAvailBytes = [long]$os.FreePhysicalMemory * 1024L }
         } catch { }
     }
     $RamTotalGB = [Math]::Round($RamTotalBytes / 1GB, 1)
@@ -4947,7 +5743,10 @@ try {
             $GpuList += "$gName (~$vramGb GB VRAM, $tag)"
         }
     }
-    $glProbe = [KitBench.FurGlRunner]::ProbeOpenGlInfo()
+    $glProbe = [PSCustomObject]@{ Success = $false; Renderer = ""; GlVersion = ""; Notes = "Modo Raio-X" }
+    if (-not $SomenteAuditoria) {
+        $glProbe = [KitBench.FurGlRunner]::ProbeOpenGlInfo()
+    }
     if ($glProbe.Success -and -not [string]::IsNullOrEmpty($glProbe.Renderer)) {
         if ($PrimaryGpuName -eq "Nao identificada") {
             $PrimaryGpuName = $glProbe.Renderer
@@ -4961,7 +5760,11 @@ try {
 
     Write-Info "Maquina  : $Hostname ($Usuario) | $OsCaption"
     Write-Info "Estacao  : $TipoEstacao ($ChassiDetectado) | $StatusBateria"
-    Write-Info "Modo     : $Modo (Alvo ~$DuracaoMinutos min)"
+    if ($SomenteAuditoria) {
+        Write-Info "Modo     : Raio-X (~5s — Somente Auditoria)"
+    } else {
+        Write-Info "Modo     : $Modo (Alvo ~$DuracaoMinutos min)"
+    }
     Write-Info "Energia  : $PowerPlan"
     if ($IsPowerSaver) { Write-Warn "Plano 'Economia de energia' ativo! Isso reduz severamente o desempenho real da maquina." }
     Write-Info "CPU      : $CpuName ($CpuCores cores / $CpuThreads threads, max $CpuMaxMhz MHz)"
@@ -4992,6 +5795,21 @@ try {
     } else {
         Write-Info "Sensores : $($ThermalState.LhmNotes)"
     }
+
+    Write-Info "Verificando saude SMART de SSD/Discos, bateria (notebooks), conformidade TI, rede e inicializacao..."
+    $StorageBat = Get-StorageAndBatteryHealth -ThermalState $ThermalState -TemBateria $TemBateria
+    $Compliance = Get-CorporateComplianceAudit -IsAdmin $IsAdmin
+
+    $ssdLifeStr = if ($StorageBat.DiskRemainingLifePct -ge 0) { "$($StorageBat.DiskRemainingLifePct)% vida util" } else { "vida util N/D (sem Admin/SMART)" }
+    Write-Ok ("SSD/Disco: Status {0} ({1}) | Erros SMART: {2}" -f $StorageBat.DiskHealthStatus, $ssdLifeStr, $StorageBat.DiskSmartErrors)
+    if ($StorageBat.HasBattery) {
+        $batStr = if ($StorageBat.BatteryHealthPct -ge 0) { "$($StorageBat.BatteryHealthPct)% ($($StorageBat.BatteryCycles) ciclos)" } else { "N/D" }
+        Write-Ok ("Bateria  : {0} | Saude: {1}" -f $StorageBat.BatteryStatus, $batStr)
+    }
+    $gwStr = if ($Compliance.GatewayLatencyMs -ge 0) { " | Ping GW: $($Compliance.GatewayLatencyMs)ms ($($Compliance.GatewayLossPct)% perda)" } else { "" }
+    Write-Ok ("Rede/RAM : $($Compliance.NetLinkSummary)$gwStr | RAM: $($Compliance.RamChannelStatus)")
+    Write-Ok ("Seguranca: TPM=$($Compliance.TpmStatus) | SecureBoot=$($Compliance.SecureBootStatus) | BitLocker=$($Compliance.BitLockerStatus) | AV=$($Compliance.AvSummary)")
+    Write-Ok ("Midia/App: Cameras=$($Compliance.CamerasCount) | Audio=$($Compliance.AudioCount) | Startup=$($Compliance.StartupCount) item(ns) | PawnIO=$($Compliance.PawnIoInstalled)")
 
     function Invoke-RealBrowserTabsTest {
         param(
@@ -5165,6 +5983,7 @@ setInterval(function () {
         return $resObj
     }
 
+if (-not $SomenteAuditoria) {
     # =========================================================================
     # 4. BATERIA DE SUBSISTEMAS + CORPORATIVO MULTI-ABAS + GPU + FURMARK 2
     # =========================================================================
@@ -5497,14 +6316,56 @@ setInterval(function () {
     } else {
         Write-Info "Pico Termico Medido    : $($ThermalSummary.Status) ($($ThermalSummary.LhmNotes))"
     }
+} else {
+    Close-ThermalMonitor -State $ThermalState
+    $ThermalSummary = Get-ThermalSummary -State $ThermalState -IsAdmin $IsAdmin
+    $DiskSummaryType = if ($DiskList -join " " -match "NVMe") { "NVMe SSD" } elseif ($DiskList -join " " -match "SSD") { "SSD" } else { "Disco Interno" }
+    $cpuSingle = [PSCustomObject]@{ Score = 0; ElapsedSeconds = 0.0 }
+    $cpuMulti  = [PSCustomObject]@{ Score = 0; Pass1Seconds = 0.0; Pass2Seconds = 0.0 }
+    $rayRes    = [PSCustomObject]@{ Width = 0; Height = 0; ElapsedSeconds = 0.0; MegaRaysPerSec = 0.0; Score = 0 }
+    $imgRes    = [PSCustomObject]@{ Width = 0; Height = 0; ElapsedSeconds = 0.0; MegaPixelsPerSec = 0.0; Score = 0 }
+    $cryRes    = [PSCustomObject]@{ DataMB = 0; AesMBs = 0.0; Sha256MBs = 0.0; GzipMBs = 0.0 }
+    $erpRes    = [PSCustomObject]@{ ItemCount = 0; ElapsedSeconds = 0.0; Score = 0 }
+    $corpMtRes = [PSCustomObject]@{ SimulatedTabs = 0; DurationSeconds = 0; OpsPerSec = 0.0; P95JitterMs = 0.0; MaxJitterMs = 0.0; FluidityScore = 0; PeakRamPct = 0.0 }
+    $realTabsRes = [PSCustomObject]@{ Executed = $false; BrowserName = "Modo Raio-X"; TabCount = 0; AllocatedMbTab = 0; BrowserRamMB = 0.0; ProcessCount = 0; PeakSysRamPct = 0.0; AvgJitterMs = 0.0; LaunchSeconds = 0.0; Summary = "Pulado (Raio-X 5s)" }
+    $gpu3dRes  = [PSCustomObject]@{ Success = $false; RenderTier = $RenderTier; MaxFluidTriangles = 0; PeakTriangles = 0; AvgFpsAtPeak = 0.0; MinFrameTimeMs = 0.0; Notes = "Pulado (Raio-X 5s)" }
+    $furRes    = [PSCustomObject]@{ Success = $false; Renderer = ""; Width = 0; Height = 0; FurScore = 0; AvgFps = 0.0; MinFps = 0.0; P1LowFps = 0.0; MaxFps = 0.0; MaxLevel = 0; Reductions = 0; GpuThermalStabilityPct = 0.0; Notes = "Pulado (Raio-X 5s)"; Samples = @() }
+    $officialFurRes = [PSCustomObject]@{ Available = $false; Executed = $false; ExePath = ""; Resolution = "-"; DurationSec = 0; Score = 0; AvgFps = 0; MinFps = 0; MaxFps = 0; MaxTempC = -1; MaxCoreClock = ""; MaxUsagePct = ""; Renderer = ""; Summary = "Pulado (Raio-X 5s)" }
+    $ramRes    = [PSCustomObject]@{ BufferMB = 0; CopyGBs = 0.0; ReadGBs = 0.0; WriteGBs = 0.0; LatencyNs = 0.0 }
+    $diskRes   = [PSCustomObject]@{ UsedUnbuffered = $false; SeqSizeMB = 0; SeqReadMBs = 0.0; SeqWriteMBs = 0.0; RandReadIOPS = 0; RandWriteIOPS = 0; RandReadQd8IOPS = 0; RandWriteQd8IOPS = 0; MixedDbIOPS = 0; SmallFilesCount = 0; SmallFilesSeconds = 0.0; SmallFilesPerSec = 0.0 }
+    $kitBench  = [PSCustomObject]@{ CsvLines = 0; CsvSeconds = 0.0; CsvMBs = 0.0; JsonlLines = 0; JsonlErrors500 = 0; JsonlSeconds = 0.0; JsonlMBs = 0.0; ZipEntries = 0; ZipExtractSeconds = 0.0; ZipCleanSeconds = 0.0; ZipCompressMBs = 0.0; VideoSizeMB = 0.0; VideoReadSeconds = 0.0; VideoReadMBs = 0.0; TifSizeMB = 0.0; TifReadSeconds = 0.0; TifReadMBs = 0.0 }
+    $hasKitFiles = $false
+    $stressSum = [PSCustomObject]@{ DurationSec = 0; AvgLoadPct = 0.0; MinLoadPct = 0; ReductionsCount = 0; RecoveriesCount = 0; ThermalStabilityPct = 0.0; WorstJitterMs = 0.0; PeakOpsPerSec = 0.0; PeakRamMB = 0; MaxRamPct = 0.0; MaxDiskOpMs = 0.0; Samples = @(); Events = @(); Bottlenecks = @() }
+}
 
     # =========================================================================
-    # 8. NOTA 0-100, CLASSIFICACAO CORPORATIVA, "AGUENTA vs NAO AGUENTA" + HTML DARK MODE
+    # 8. NOTA 0-100 / VEREDITO / LAUDO HTML v3.0 / PDF / DASHBOARD / REDE+WEBHOOK
     # =========================================================================
-    Write-Sec "8/8 - Calculando notas 0-100, diagnostico corporativo e abrindo HTML Dark Mode"
+    Write-Sec $(if ($SomenteAuditoria) { "3/3 - Gerando Laudo Raio-X Dark Mode, Dashboard e Alertas" } else { "8/8 - Calculando notas 0-100, diagnostico corporativo e gerando Laudo/Dashboard" })
 
     $TotalDurSec = [Math]::Round(((Get-Date) - $BenchStartTime).TotalSeconds, 1)
     function Clamp100([double]$v) { return [int][Math]::Round([Math]::Min(100.0, [Math]::Max(0.0, $v)), 0) }
+
+    $ScoreGeral = -1
+    $ScoreCorporativo = -1
+    $ClasseNota = "RAIO-X PREVENTIVO (AUDITORIA 5s)"
+    $fluidezEff = 0
+    $normCpuSingle = 0; $normCpuMulti = 0; $normRam = 0; $normDisk = 0; $normSust = 0; $normGpu = 0; $scaleRatio = 1.0
+    $UseScoreAdmin = 0; $UseScoreCorpMulti = 0; $UseScoreBi = 0; $UseScoreDesign = 0; $UseScoreCad = 0; $UseScoreDev = 0
+    $UsosCorporativos = @()
+    $IsHddSlow = $false
+    $ResumoUsoCorporativo = ""
+    $p1 = [PSCustomObject]@{ Perfil = "Planilhas"; Status = "RAIO-X"; Cor = "#38BDF8"; Motivo = "Auditoria 5s" }
+    $p2 = [PSCustomObject]@{ Perfil = "Design/Video"; Status = "RAIO-X"; Cor = "#38BDF8"; Motivo = "Auditoria 5s" }
+    $p3 = [PSCustomObject]@{ Perfil = "3D/CAD"; Status = "RAIO-X"; Cor = "#38BDF8"; Motivo = "Auditoria 5s" }
+    $p4 = [PSCustomObject]@{ Perfil = "Dev/Banco"; Status = "RAIO-X"; Cor = "#38BDF8"; Motivo = "Auditoria 5s" }
+    $Perfis = @($p1, $p2, $p3, $p4)
+
+    $ListaVaiAguentar = New-Object System.Collections.Generic.List[string]
+    $ListaNaoVaiAguentar = New-Object System.Collections.Generic.List[string]
+    $ListaRecomendacoesTI = New-Object System.Collections.Generic.List[string]
+
+if (-not $SomenteAuditoria) {
 
     $refSingle = if ($TipoEstacao -eq "Desktop") { 2000.0 } else { 1700.0 }
     $refMulti  = if ($TipoEstacao -eq "Desktop") { 12000.0 } else { 9000.0 }
@@ -5677,11 +6538,18 @@ setInterval(function () {
     if ($stressSum.AvgLoadPct -ge 85 -and $stressSum.ThermalStabilityPct -ge 82) {
         $ListaVaiAguentar.Add("Longas jornadas sob estresse continuo sem desligar ou perder desempenho severo (Teto sustentavel medio de $($stressSum.AvgLoadPct)% e estabilidade termica de $($stressSum.ThermalStabilityPct)%).")
     }
-    if ($ListaVaiAguentar.Count -eq 0) {
-        $ListaVaiAguentar.Add("Apenas tarefas basicas leves (navegacao simples com poucas abas, edicao de textos e planilhas pequenas).")
-    }
+} else {
+    $ResumoUsoCorporativo = "Auditoria preventiva (Modo Raio-X) concluida em $TotalDurSec s. Windows 7d: $($WinHealth.Status) | SSD SMART: $($StorageBat.DiskHealthStatus) | Rede: $($Compliance.NetLinkSummary) | RAM: $($Compliance.RamChannelStatus)."
+    if ($WinHealth.Status -eq "ESTAVEL") { $ListaVaiAguentar.Add("Sistema estavel nos logs do Windows dos ultimos 7 dias (zero desligamentos inesperados, BSODs ou erros WHEA).") }
+    if ($StorageBat.DiskHealthStatus -eq "SAUDAVEL") { $ListaVaiAguentar.Add("Armazenamento com status saudavel ($DiskSummaryType | SMART erros: $($StorageBat.DiskSmartErrors)).") }
+    if ($Compliance.AvProtected -and $Compliance.TpmOk -and $Compliance.SecureBootOk) { $ListaVaiAguentar.Add("Conformidade base OK: TPM, Secure Boot e Antivirus/EDR ativos ($($Compliance.AvSummary)).") }
+    if (-not $Compliance.NetSlowAlert -and $Compliance.NetAdapters.Count -gt 0) { $ListaVaiAguentar.Add("Conexao de rede em alta velocidade ($($Compliance.NetLinkSummary)).") }
+    if ($ListaVaiAguentar.Count -eq 0) { $ListaVaiAguentar.Add("Coleta preventiva de inventario, hardware e conformidade concluida com sucesso.") }
+}
 
-    # O que NAO VAI AGUENTAR / Limitacoes
+    # Alertas gerais de Benchmarks + Hardware + Windows 7d + WHEA + SSD/Bateria + Conformidade (valem para TODOS os modos)
+if (-not $SomenteAuditoria) {
+    # O que NAO VAI AGUENTAR / Limitacoes de Benchmark/Hardware
     if ($IsHddSlow) {
         $ListaNaoVaiAguentar.Add("Abertura rapida do sistema, planilhas pesadas, builds ou projetos com muitos arquivos pequenos: o disco atual ($DiskSummaryType, $($diskRes.RandReadIOPS) IOPS / $($diskRes.SeqReadMBs) MB/s) cria fila e congelamentos.")
         $ListaRecomendacoesTI.Add("Substituir o disco por SSD NVMe ou SSD SATA de boa qualidade (maior ganho imediato de agilidade).")
@@ -5718,6 +6586,11 @@ setInterval(function () {
         $ListaNaoVaiAguentar.Add("Maximo rendimento com o plano atual '$PowerPlan' ativo.")
         $ListaRecomendacoesTI.Add("Manter o plano de energia em Alto Desempenho / Melhor Desempenho na tomada.")
     }
+}
+    if ($WinHealth.WheaErrors -gt 0) {
+        $ListaNaoVaiAguentar.Add("Estabilidade de hardware em risco critico: o Windows registrou $($WinHealth.WheaErrors) erro(s) WHEA (IDs 17/18/19/20/47 — CPU, RAM ou barramento PCIe) nos ultimos 7 dias.")
+        $ListaRecomendacoesTI.Add("CRITICO: Executar diagnostico completo de memoria RAM, atualizar BIOS/firmware e checar fonte/placa-mae.")
+    }
     if ($WinHealth.ThermalShutdowns -gt 0) {
         $ListaNaoVaiAguentar.Add("Estabilidade termica comprometida: o Windows registrou $($WinHealth.ThermalShutdowns) desligamento(s) por superaquecimento nos ultimos 7 dias (IDs 86/87/125).")
         $ListaRecomendacoesTI.Add("Abrir urgente para limpeza de dissipador/cooler, troca de pasta termica e checagem de ventilacao.")
@@ -5742,6 +6615,33 @@ setInterval(function () {
         $appsTxt = if ($WinHealth.TopCrashingApps.Count -gt 0) { " (" + ($WinHealth.TopCrashingApps -join ", ") + ")" } else { "" }
         $ListaRecomendacoesTI.Add("Investigar falhas recorrentes de aplicativos nos ultimos 7 dias ($($WinHealth.AppCrashes) eventos ID 1000/1002$appsTxt).")
     }
+    if ($StorageBat.DiskHealthStatus -eq "CRITICO" -or ($StorageBat.DiskRemainingLifePct -ge 0 -and $StorageBat.DiskRemainingLifePct -lt 30)) {
+        $ListaNaoVaiAguentar.Add("Confiabilidade de armazenamento a medio prazo: disco com status $($StorageBat.DiskHealthStatus) (vida util restante $($StorageBat.DiskRemainingLifePct)% | Erros SMART: $($StorageBat.DiskSmartErrors)).")
+        $ListaRecomendacoesTI.Add("Realizar backup imediato e programar substituicao do SSD/HD antes de perda de dados.")
+    } elseif ($StorageBat.DiskRemainingLifePct -ge 0 -and $StorageBat.DiskRemainingLifePct -lt 50) {
+        $ListaRecomendacoesTI.Add("Acompanhar desgaste do SSD ($($StorageBat.DiskRemainingLifePct)% de vida util restante) nas proximas auditorias.")
+    }
+    if ($StorageBat.HasBattery -and $StorageBat.BatteryHealthPct -ge 0 -and $StorageBat.BatteryHealthPct -lt 60.0) {
+        $ListaNaoVaiAguentar.Add("Autonomia prolongada fora da tomada: bateria deste notebook esta com apenas $($StorageBat.BatteryHealthPct)% de saude ($($StorageBat.BatteryCycles) ciclos).")
+        $ListaRecomendacoesTI.Add("Considerar troca preventiva da bateria antes de entregar para trabalho externo/viagens.")
+    }
+    if ($Compliance.RamSingleAlert) {
+        $ListaNaoVaiAguentar.Add("Desempenho grafico integrado e multitarefa reduzidos por operar em $($Compliance.RamChannelStatus).")
+        $ListaRecomendacoesTI.Add("Adicionar segundo pente de RAM identico para ativar Dual-Channel (ganho imediato de largura de banda e FPS integrado).")
+    }
+    if ($Compliance.NetSlowAlert) {
+        $ListaNaoVaiAguentar.Add("Transferencia rapida na rede corporativa / backups em servidor: adaptador cabeado negociando abaixo de 1 Gbps ($($Compliance.NetLinkSummary)).")
+        $ListaRecomendacoesTI.Add("Trocar cabo Ethernet (usar Cat5e/Cat6) ou revisar porta do switch / negociacao da placa de rede (negociou em 100 Mbps).")
+    }
+    if (-not $Compliance.AvProtected) {
+        $ListaRecomendacoesTI.Add("ATENCAO SEGURANCA: Nenhum antivirus/EDR ativo confirmado no SecurityCenter2 ($($Compliance.AvSummary)) — validar agente corporativo.")
+    }
+    if (-not $Compliance.TpmOk -or -not $Compliance.SecureBootOk) {
+        $ListaRecomendacoesTI.Add("Habilitar TPM 2.0 ($($Compliance.TpmStatus)) e Secure Boot ($($Compliance.SecureBootStatus)) na BIOS para conformidade Windows 11/BitLocker.")
+    }
+    if ($Compliance.StartupCount -ge 12) {
+        $ListaRecomendacoesTI.Add("Otimizar inicializacao do Windows: $($Compliance.StartupCount) aplicativos configurados no Startup podem deixar o boot lento.")
+    }
     if ($ThermalSummary.AnySensorAvailable) {
         if ($ThermalSummary.PeakOverallC -ge 87.0) {
             $ListaNaoVaiAguentar.Add("Uso pesado prolongado sem risco de estrangulamento termico: bateu pico de $($ThermalSummary.PeakOverallC) C em $($ThermalSummary.PeakComponent) (fase '$($ThermalSummary.PeakPhase)').")
@@ -5750,22 +6650,27 @@ setInterval(function () {
             $ListaRecomendacoesTI.Add("Temperatura atingiu $($ThermalSummary.PeakOverallC) C em $($ThermalSummary.PeakComponent) — acompanhar no Dashboard e garantir ventilacao adequada na mesa/rack.")
         }
     } elseif (-not $IsAdmin) {
-        $ListaRecomendacoesTI.Add("Sensores de temperatura de CPU/NVMe nao puderam ser lidos sem privilegio Administrador; na proxima rodada clique em 'Elevar p/ Admin' no Launcher para registrar o pico exato em graus C.")
+        $ListaRecomendacoesTI.Add("Sensores de temperatura de CPU/NVMe nao puderam ser lidos sem privilegio Administrador; clique em 'Elevar p/ Admin' no Launcher (e instale PawnIO se necessario) para registrar o pico exato em graus C.")
     }
     if ($ListaNaoVaiAguentar.Count -eq 0) {
-        $ListaNaoVaiAguentar.Add("Nenhuma limitacao critica encontrada para os perfis corporativos avaliados — passou nos testes sem gargalos graves.")
+        $ListaNaoVaiAguentar.Add("Nenhuma limitacao critica encontrada nos criterios avaliados.")
     }
     if ($ListaRecomendacoesTI.Count -eq 0) {
-        $ListaRecomendacoesTI.Add("Equipamento equilibrado e pronto para implantacao imediata na empresa dentro dos perfis aprovados.")
+        $ListaRecomendacoesTI.Add("Equipamento equilibrado e em conformidade corporativa para uso imediato.")
     }
 
-    Write-Host ("`n  --- VEREDITO FURYBENCH PRO ({0} / {1}) ---" -f $TipoEstacao, $Modo) -ForegroundColor White
-    Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
-        $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
-    foreach ($pf in $Perfis) {
-        $fg = if ($pf.Status -eq "APROVADA") { "Green" } elseif ($pf.Status -eq "COM RESSALVAS") { "Yellow" } else { "Red" }
-        Write-Host ("  [{0,-13}] {1}" -f $pf.Status, $pf.Perfil) -ForegroundColor $fg
-        Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
+    if (-not $SomenteAuditoria) {
+        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v3.0 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
+        Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
+            $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
+        foreach ($pf in $Perfis) {
+            $fg = if ($pf.Status -eq "APROVADA") { "Green" } elseif ($pf.Status -eq "COM RESSALVAS") { "Yellow" } else { "Red" }
+            Write-Host ("  [{0,-13}] {1}" -f $pf.Status, $pf.Perfil) -ForegroundColor $fg
+            Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
+        }
+    } else {
+        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v3.0 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
+        Write-Host ("  Win7d: {0} | SSD: {1} | Rede: {2} | Duracao: {3}s" -f $WinHealth.Status, $StorageBat.DiskHealthStatus, $Compliance.NetLinkSummary, $TotalDurSec) -ForegroundColor Cyan
     }
 
     # Determina pasta de saida gravavel
@@ -5782,48 +6687,55 @@ setInterval(function () {
     }
 
     $Stamp = $DataHora.ToString("yyyyMMdd_HHmmss")
-    $HtmlPath = Join-Path $OutDir ("relatorio_{0}_{1}_{2}_{3}.html" -f $Hostname, $TipoEstacao.ToLower(), $Modo.ToLower(), $Stamp)
+    $HtmlPath = if ($SomenteAuditoria) {
+        Join-Path $OutDir ("relatorio_raiox_{0}_{1}.html" -f $Hostname, $Stamp)
+    } else {
+        Join-Path $OutDir ("relatorio_{0}_{1}_{2}_{3}.html" -f $Hostname, $TipoEstacao.ToLower(), $Modo.ToLower(), $Stamp)
+    }
     $CsvOutPath = Join-Path $OutDir "comparativo_maquinas.csv"
 
-    # Constroi graficos SVG Dark Mode com CultureInfo::InvariantCulture (ponto decimal obrigatorio!)
+    # Dimensoes padrao para graficos SVG (usadas tambem pelo grafico termico)
     $svgW = 960.0; $svgH = 220.0; $padL = 44.0; $padR = 16.0; $padT = 16.0; $padB = 28.0
     $plotW = $svgW - $padL - $padR; $plotH = $svgH - $padT - $padB
-    $samples = $stressSum.Samples
-    $nPts = $samples.Count
-    $maxElapsed = if ($nPts -gt 0 -and $samples[$nPts - 1].ElapsedSec -gt 0) { [double]$samples[$nPts - 1].ElapsedSec } else { 1.0 }
-
-    $ptsLoad = New-Object System.Collections.Generic.List[string]
-    $ptsThr  = New-Object System.Collections.Generic.List[string]
-    $ptsCpu  = New-Object System.Collections.Generic.List[string]
-    $ptsRam  = New-Object System.Collections.Generic.List[string]
-    $jitterDots = ""
-
-    for ($i = 0; $i -lt $nPts; $i++) {
-        $s = $samples[$i]
-        $x = $padL + (($s.ElapsedSec / $maxElapsed) * $plotW)
-        $yLoad = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.LoadPct)) / 100.0) * $plotH)
-        $yThr  = $padT + $plotH - (([Math]::Min(110.0, [Math]::Max(0.0, $s.NormThroughputPct)) / 110.0) * $plotH)
-        $yCpu  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.CpuPct)) / 100.0) * $plotH)
-        $yRam  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.RamPct)) / 100.0) * $plotH)
-
-        $xStr = Fmt-Inv $x 1
-        $ptsLoad.Add("$xStr,$(Fmt-Inv $yLoad 1)")
-        $ptsThr.Add("$xStr,$(Fmt-Inv $yThr 1)")
-        $ptsCpu.Add("$xStr,$(Fmt-Inv $yCpu 1)")
-        $ptsRam.Add("$xStr,$(Fmt-Inv $yRam 1)")
-
-        if ($s.MaxJitterMs -gt 140.0) {
-            $colDot = if ($s.MaxJitterMs -gt 300.0) { "#EF4444" } else { "#F59E0B" }
-            $jitterDots += "<circle cx='$xStr' cy='$(Fmt-Inv $yCpu 1)' r='4.5' fill='$colDot'><title>$(Fmt-Inv $s.ElapsedSec 0)s: Jitter $(Fmt-Inv $s.MaxJitterMs 0)ms</title></circle>"
-        }
-    }
-
     $y85 = Fmt-Inv ($padT + $plotH - (0.85 * $plotH)) 1
     $y50 = Fmt-Inv ($padT + $plotH - (0.50 * $plotH)) 1
     $xEnd = Fmt-Inv ($svgW - $padR) 1
     $yBot = Fmt-Inv ($padT + $plotH) 1
+    $maxElapsed = 1.0
+    $svgChart1 = ""; $svgChart2 = ""; $svgGauge = ""
 
-    $svgChart1 = @"
+    if (-not $SomenteAuditoria) {
+        $samples = $stressSum.Samples
+        $nPts = $samples.Count
+        $maxElapsed = if ($nPts -gt 0 -and $samples[$nPts - 1].ElapsedSec -gt 0) { [double]$samples[$nPts - 1].ElapsedSec } else { 1.0 }
+
+        $ptsLoad = New-Object System.Collections.Generic.List[string]
+        $ptsThr  = New-Object System.Collections.Generic.List[string]
+        $ptsCpu  = New-Object System.Collections.Generic.List[string]
+        $ptsRam  = New-Object System.Collections.Generic.List[string]
+        $jitterDots = ""
+
+        for ($i = 0; $i -lt $nPts; $i++) {
+            $s = $samples[$i]
+            $x = $padL + (($s.ElapsedSec / $maxElapsed) * $plotW)
+            $yLoad = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.LoadPct)) / 100.0) * $plotH)
+            $yThr  = $padT + $plotH - (([Math]::Min(110.0, [Math]::Max(0.0, $s.NormThroughputPct)) / 110.0) * $plotH)
+            $yCpu  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.CpuPct)) / 100.0) * $plotH)
+            $yRam  = $padT + $plotH - (([Math]::Min(100.0, [Math]::Max(0.0, $s.RamPct)) / 100.0) * $plotH)
+
+            $xStr = Fmt-Inv $x 1
+            $ptsLoad.Add("$xStr,$(Fmt-Inv $yLoad 1)")
+            $ptsThr.Add("$xStr,$(Fmt-Inv $yThr 1)")
+            $ptsCpu.Add("$xStr,$(Fmt-Inv $yCpu 1)")
+            $ptsRam.Add("$xStr,$(Fmt-Inv $yRam 1)")
+
+            if ($s.MaxJitterMs -gt 140.0) {
+                $colDot = if ($s.MaxJitterMs -gt 300.0) { "#EF4444" } else { "#F59E0B" }
+                $jitterDots += "<circle cx='$xStr' cy='$(Fmt-Inv $yCpu 1)' r='4.5' fill='$colDot'><title>$(Fmt-Inv $s.ElapsedSec 0)s: Jitter $(Fmt-Inv $s.MaxJitterMs 0)ms</title></circle>"
+            }
+        }
+
+        $svgChart1 = @"
 <svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
   <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
   <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
@@ -5838,7 +6750,7 @@ setInterval(function () {
 </svg>
 "@
 
-    $svgChart2 = @"
+        $svgChart2 = @"
 <svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
   <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
   <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
@@ -5854,11 +6766,11 @@ setInterval(function () {
 </svg>
 "@
 
-    $gaugeColor = if ($ScoreGeral -ge 75) { "#22C55E" } elseif ($ScoreGeral -ge 60) { "#F59E0B" } else { "#EF4444" }
-    $circum = 2.0 * [Math]::PI * 44.0
-    $dashFill = Fmt-Inv ($circum * ($ScoreGeral / 100.0)) 1
-    $dashTotal = Fmt-Inv $circum 1
-    $svgGauge = @"
+        $gaugeColor = if ($ScoreGeral -ge 75) { "#22C55E" } elseif ($ScoreGeral -ge 60) { "#F59E0B" } else { "#EF4444" }
+        $circum = 2.0 * [Math]::PI * 44.0
+        $dashFill = Fmt-Inv ($circum * ($ScoreGeral / 100.0)) 1
+        $dashTotal = Fmt-Inv $circum 1
+        $svgGauge = @"
 <svg width="112" height="112" viewBox="0 0 112 112">
   <circle cx="56" cy="56" r="44" fill="none" stroke="#1E293B" stroke-width="10"/>
   <circle cx="56" cy="56" r="44" fill="none" stroke="$gaugeColor" stroke-width="10" stroke-linecap="round"
@@ -5867,11 +6779,13 @@ setInterval(function () {
   <text x="56" y="73" text-anchor="middle" font-size="10.5" fill="#94A3B8">NOTA / 100</text>
 </svg>
 "@
+    }
 
     $usosHtml = ""
-    foreach ($u in $UsosCorporativos) {
-        $uBg = if ($u.Nota -ge 75) { "rgba(34,197,94,0.14)" } elseif ($u.Nota -ge 60) { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
-        $usosHtml += @"
+    if (-not $SomenteAuditoria) {
+        foreach ($u in $UsosCorporativos) {
+            $uBg = if ($u.Nota -ge 75) { "rgba(34,197,94,0.14)" } elseif ($u.Nota -ge 60) { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
+            $usosHtml += @"
         <div class="uso-item">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
@@ -5886,6 +6800,7 @@ setInterval(function () {
           <div class="bar-wrap" style="margin-top:8px;"><div class="bar-fill" style="width:$(Fmt-Inv $u.Nota 0)%;background:$($u.Cor);"></div></div>
         </div>
 "@
+        }
     }
 
     $vaiHtml = ($ListaVaiAguentar | ForEach-Object { "<li>$([System.Net.WebUtility]::HtmlEncode($_))</li>" }) -join "`n"
@@ -6069,9 +6984,10 @@ setInterval(function () {
       $([System.Net.WebUtility]::HtmlEncode($WinHealth.Summary))
       <span style="color:#94A3B8;"> | Reinicios normais (User32 1074): <strong>$($WinHealth.NormalShutdowns7d)</strong> | Minidumps (7d): <strong>$($WinHealth.MinidumpCount7d)</strong> | Top apps c/ falha: <strong>$([System.Net.WebUtility]::HtmlEncode($win7dTopAppsTxt))</strong></span>
     </p>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:14px;">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:14px;">
       <div class="uso-item"><div class="kv-title">Deslig. Inesperados</div><div class="kv-val" style="color:$(if($WinHealth.UnexpectedShutdowns -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.UnexpectedShutdowns)</div><div class="kv-sub">KP 41: $($WinHealth.KernelPower41Count) | 6008: $($WinHealth.EventLog6008Count)</div></div>
       <div class="uso-item"><div class="kv-title">Telas Azuis (BSOD)</div><div class="kv-val" style="color:$(if($WinHealth.BsodCount -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.BsodCount)</div><div class="kv-sub">BugCheck 1001: $($WinHealth.Bugcheck1001Count) | .dmp: $($WinHealth.MinidumpCount7d)</div></div>
+      <div class="uso-item"><div class="kv-title">Erros HW (WHEA)</div><div class="kv-val" style="color:$(if($WinHealth.WheaErrors -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.WheaErrors)</div><div class="kv-sub">CPU/RAM/PCIe (17/18/19/47)</div></div>
       <div class="uso-item"><div class="kv-title">Deslig. Termico</div><div class="kv-val" style="color:$(if($WinHealth.ThermalShutdowns -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.ThermalShutdowns)</div><div class="kv-sub">ACPI IDs 86 / 87 / 125</div></div>
       <div class="uso-item"><div class="kv-title">Erros Disco / NTFS</div><div class="kv-val" style="color:$(if($WinHealth.DiskErrors -gt 0){'#F59E0B'}else{'#22C55E'});">$($WinHealth.DiskErrors)</div><div class="kv-sub">IDs 7/11/51/55/129/153</div></div>
       <div class="uso-item"><div class="kv-title">Reset Video (TDR)</div><div class="kv-val" style="color:$(if($WinHealth.GpuTdrCount -gt 0){'#F59E0B'}else{'#22C55E'});">$($WinHealth.GpuTdrCount)</div><div class="kv-sub">Display ID 4101</div></div>
@@ -6185,73 +7101,89 @@ setInterval(function () {
 "@
     }
 
-    $stBadgeColor = if ($TipoEstacao -eq "Desktop") { "#38BDF8" } else { "#A78BFA" }
-    $mdBadgeColor = if ($Modo -eq "Pesado") { "#F97316" } else { "#22C55E" }
-
-    $htmlContent = @"
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="UTF-8">
-<title>FURYBENCH PRO - $Hostname ($TipoEstacao / $Modo)</title>
-<style>
-  * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 24px; }
-  .wrap { max-width: 1160px; margin: 0 auto; }
-  .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; color: #F8FAFC; padding: 22px 26px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
-  .header h1 { margin: 0 0 8px 0; font-size: 24px; letter-spacing: .3px; }
-  .header .sub { color: #94A3B8; font-size: 13px; line-height: 1.55; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.75); }
-  .kpi-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .score-box { text-align: center; background: #0B111B; border: 1px solid #1E293B; padding: 12px 16px; border-radius: 12px; min-width: 120px; }
-  .score-num { font-size: 28px; font-weight: 800; line-height: 1.05; color: #F8FAFC; }
-  .score-lbl { font-size: 10.5px; color: #94A3B8; margin-top: 6px; letter-spacing: .5px; text-transform: uppercase; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
-  .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; margin-top: 12px; }
-  .uso-item { background: #0B111B; border: 1px solid #1E293B; border-radius: 10px; padding: 12px 14px; }
-  .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); margin-bottom: 18px; }
-  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #F1F5F9; border-bottom: 1px solid #1E293B; padding-bottom: 9px; letter-spacing: .2px; }
-  .card-good { background: #0C1612; border: 1px solid #166534; }
-  .card-bad  { background: #190E11; border: 1px solid #991B1B; }
-  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #E2E8F0; line-height: 1.65; }
-  .verdict-list li { margin-bottom: 6px; }
-  .kv-title { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .6px; }
-  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #F8FAFC; }
-  .kv-sub { font-size: 12px; color: #94A3B8; line-height: 1.45; }
-  .bar-wrap { background: #1E293B; border-radius: 6px; height: 8px; overflow: hidden; margin-top: 5px; }
-  .bar-fill { height: 100%; background: #38BDF8; border-radius: 6px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: #E2E8F0; }
-  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid #1E293B; vertical-align: top; }
-  th { background: #131B2A; color: #94A3B8; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 11.5px; display: inline-block; white-space: nowrap; }
-  .alert-warn { background: #1E170B; border: 1px solid #92400E; border-left: 4px solid #F59E0B; color: #FDE68A; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .alert-crit { background: #220C10; border: 1px solid #991B1B; border-left: 4px solid #EF4444; color: #FECACA; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .alert-ok   { background: #0B1B13; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .legend { font-size: 12px; color: #94A3B8; margin: 6px 0 12px 0; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #CBD5E1; line-height: 1.65; max-height: 220px; overflow-y: auto; }
-  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 12px; padding-bottom: 8px; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <div>
-      <div style="margin-bottom:8px;">
-        <span class="pill" style="color:$stBadgeColor;border-color:$stBadgeColor;">ESTACAO: $([System.Net.WebUtility]::HtmlEncode($TipoEstacao.ToUpper()))</span>
-        <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">MODO: $([System.Net.WebUtility]::HtmlEncode($Modo.ToUpper()))</span>
-        <span class="pill" style="color:$($WinHealth.StatusColor);border-color:$($WinHealth.StatusColor);">WIN 7D: $($WinHealth.Status)</span>
-        <span class="pill" style="color:#CBD5E1;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
-        <a href="DASHBOARD_FURYBENCH.html" style="display:inline-block;padding:3px 11px;border-radius:999px;font-size:11px;font-weight:700;background:#172554;color:#93C5FD;border:1px solid #3B82F6;text-decoration:none;vertical-align:middle;">DASHBOARD GERAL &nearr;</a>
-      </div>
-      <h1>FURYBENCH PRO &mdash; $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
-      <div class="sub">
-        Usuario: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao total: $TotalDurSec s<br>
-        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
-      </div>
+    $diskHealthRowsHtml = ""
+    foreach ($dd in $StorageBat.DiskDetails) {
+        $lifeStr = if ($dd.VidaUtilPct -ge 0) { "$($dd.VidaUtilPct)% restante" } else { "N/D (sem Admin)" }
+        $hrsStr  = if ($dd.HorasLigado -ge 0) { "$($dd.HorasLigado) h" } else { "N/D" }
+        $tmpStr  = if ($dd.TempC -ge 15.0) { "$(Fmt-Inv $dd.TempC 1) &deg;C" } else { "N/D" }
+        $diskHealthRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($dd.Nome))</strong><br><span style='font-size:11.5px;color:#94A3B8;'>$($dd.Barramento) | $($dd.TamanhoGB) GB | $($dd.GravadoInfo)</span></td><td>$($dd.HealthWin)</td><td><strong>$lifeStr</strong></td><td>$($dd.ErrosSMART)</td><td>$hrsStr</td><td>$tmpStr</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($diskHealthRowsHtml)) {
+        $diskHealthRowsHtml = "<tr><td colspan='6'>Informacoes fisicas SMART indisponiveis.</td></tr>"
+    }
+    $ssdBadgeBg = if ($StorageBat.DiskHealthStatus -eq "CRITICO") { "rgba(239,68,68,0.16)" } elseif ($StorageBat.DiskHealthStatus -eq "ATENCAO") { "rgba(245,158,11,0.16)" } else { "rgba(34,197,94,0.16)" }
+    $batBoxHtml = if ($StorageBat.HasBattery) {
+        $batLifeStr = if ($StorageBat.BatteryHealthPct -ge 0) { "$(Fmt-Inv $StorageBat.BatteryHealthPct 1)%" } else { "N/D" }
+        $cycStr = if ($StorageBat.BatteryCycles -ge 0) { "$($StorageBat.BatteryCycles)" } else { "N/D" }
+        "<div style='margin-top:12px;padding:12px 14px;background:#0B111B;border:1px solid #1E293B;border-radius:8px;'><strong>Saude da Bateria (Notebook):</strong> <span class='badge' style='background:rgba(56,189,248,0.14);color:$($StorageBat.BatteryColor);'>$($StorageBat.BatteryStatus) ($batLifeStr)</span> &nbsp;|&nbsp; Ciclos: <strong>$cycStr</strong> &nbsp;|&nbsp; Capacidade Atual/Fabrica: <strong>$($StorageBat.BatteryFullMwh) / $($StorageBat.BatteryDesignMwh) mWh</strong></div>"
+    } else {
+        "<div style='margin-top:12px;padding:10px 14px;background:#0B111B;border:1px solid #1E293B;border-radius:8px;color:#94A3B8;font-size:12.5px;'><strong>Alimentacao / Bateria:</strong> Estacao Desktop em alimentacao AC direta (sem bateria interna).</div>"
+    }
+    $storageBatHtml = @"
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
+      <h2 style="margin:0;border:none;padding:0;">Saude do Armazenamento (SMART) &amp; Bateria</h2>
+      <span class="badge" style="background:$ssdBadgeBg;color:$($StorageBat.DiskHealthColor);">$($StorageBat.DiskHealthStatus)</span>
     </div>
-    <div class="kpi-row">
+    <table>
+      <thead><tr><th>Unidade Fisica</th><th>Status Windows</th><th>Vida Util SSD</th><th>Erros SMART</th><th>Horas Uso</th><th>Temp Atual</th></tr></thead>
+      <tbody>$diskHealthRowsHtml</tbody>
+    </table>
+    $batBoxHtml
+  </div>
+"@
+
+    $camTxt = if ($Compliance.CamerasCount -gt 0) { "$($Compliance.CamerasCount) ativa(s): " + (($Compliance.CamerasList | Select-Object -First 2) -join ", ") } else { "Nenhuma detectada" }
+    $audTxt = if ($Compliance.AudioCount -gt 0) { "$($Compliance.AudioCount) dispositivo(s): " + (($Compliance.AudioList | Select-Object -First 3) -join ", ") } else { "Nenhum detectado" }
+    $gwTxt  = if ($Compliance.GatewayLatencyMs -ge 0) { "Gateway $($Compliance.GatewayIp): $($Compliance.GatewayLatencyMs) ms ($($Compliance.GatewayLossPct)% perda)" } else { "Gateway local nao respondeu / offline" }
+    $ramChColor = if ($Compliance.RamSingleAlert) { "#F59E0B" } else { "#22C55E" }
+    $netLinkColor = if ($Compliance.NetSlowAlert) { "#EF4444" } else { "#22C55E" }
+    $complianceHtml = @"
+  <div class="card">
+    <h2>Auditoria de Conformidade Corporativa, Rede &amp; Perifericos</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:0;">
+      <div class="uso-item"><div class="kv-title">Canal da Memoria RAM</div><div class="kv-val" style="color:$ramChColor;font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus))</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))</div></div>
+      <div class="uso-item"><div class="kv-title">Seguranca Hardware (TPM / Boot)</div><div class="kv-val" style="font-size:14.5px;">TPM: $([System.Net.WebUtility]::HtmlEncode($Compliance.TpmStatus))</div><div class="kv-sub">Secure Boot: <strong>$([System.Net.WebUtility]::HtmlEncode($Compliance.SecureBootStatus))</strong> | BitLocker C: <strong>$([System.Net.WebUtility]::HtmlEncode($Compliance.BitLockerStatus))</strong></div></div>
+      <div class="uso-item"><div class="kv-title">Protecao &amp; Licenca Windows</div><div class="kv-val" style="color:$(if($Compliance.AvProtected){'#22C55E'}else{'#EF4444'});font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.AvSummary))</div><div class="kv-sub">Windows: $([System.Net.WebUtility]::HtmlEncode($Compliance.WinActivationStatus))</div></div>
+      <div class="uso-item"><div class="kv-title">Link de Rede &amp; Latencia</div><div class="kv-val" style="color:$netLinkColor;font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.NetLinkSummary))</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($gwTxt))</div></div>
+      <div class="uso-item"><div class="kv-title">Perifericos Home Office / Teams</div><div class="kv-val" style="font-size:14.5px;">Cam: $($Compliance.CamerasCount) | Audio: $($Compliance.AudioCount)</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($camTxt))<br>$([System.Net.WebUtility]::HtmlEncode($audTxt))</div></div>
+    </div>
+  </div>
+"@
+
+    $startupRowsHtml = ""
+    foreach ($si in $Compliance.StartupItems) {
+        $startupRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($si.Nome))</strong></td><td style='font-size:12px;color:#94A3B8;'>$([System.Net.WebUtility]::HtmlEncode($si.Localizacao))</td><td style='font-size:12px;color:#CBD5E1;word-break:break-all;'>$([System.Net.WebUtility]::HtmlEncode($si.Comando))</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($startupRowsHtml)) {
+        $startupRowsHtml = "<tr><td colspan='3'>Nenhum programa listado no Startup WMI.</td></tr>"
+    }
+    $startupHtml = @"
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
+      <h2 style="margin:0;border:none;padding:0;">Programas na Inicializacao do Windows (Startup)</h2>
+      <span class="badge" style="background:rgba(56,189,248,0.14);color:$(if($Compliance.StartupCount -ge 12){'#F59E0B'}else{'#38BDF8'});">$($Compliance.StartupCount) item(ns)</span>
+    </div>
+    <div style="max-height:240px;overflow-y:auto;border:1px solid #1E293B;border-radius:8px;">
+      <table>
+        <thead><tr><th>Programa</th><th>Origem</th><th>Comando Executado no Boot</th></tr></thead>
+        <tbody>$startupRowsHtml</tbody>
+      </table>
+    </div>
+  </div>
+"@
+
+    $stBadgeColor = if ($TipoEstacao -eq "Desktop") { "#38BDF8" } else { "#A78BFA" }
+    $mdBadgeColor = if ($SomenteAuditoria) { "#38BDF8" } elseif ($Modo -eq "Pesado") { "#F97316" } else { "#22C55E" }
+
+    $ativoLineParts = @()
+    if (-not [string]::IsNullOrWhiteSpace($Patrimonio)) { $ativoLineParts += "Patrimonio: <strong>$([System.Net.WebUtility]::HtmlEncode($Patrimonio))</strong>" }
+    if (-not [string]::IsNullOrWhiteSpace($Setor))      { $ativoLineParts += "Setor: <strong>$([System.Net.WebUtility]::HtmlEncode($Setor))</strong>" }
+    if (-not [string]::IsNullOrWhiteSpace($Tecnico))    { $ativoLineParts += "Tecnico: <strong>$([System.Net.WebUtility]::HtmlEncode($Tecnico))</strong>" }
+    $ativoSubHtml = if ($ativoLineParts.Count -gt 0) { "<br>" + ($ativoLineParts -join " | ") } else { "" }
+
+    $headerKpiHtml = if (-not $SomenteAuditoria) {
+@"
       <div style="text-align:center;">$svgGauge</div>
       <div class="score-box">
         <div class="score-num" style="color:#38BDF8;">$ScoreCorporativo<span style="font-size:14px;color:#64748B;">/100</span></div>
@@ -6269,12 +7201,28 @@ setInterval(function () {
         <div class="score-num" style="color:$($ThermalSummary.StatusColor);">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
         <div class="score-lbl">$(if ($ThermalSummary.AnySensorAvailable) { "Pico ($($ThermalSummary.PeakComponent))" } else { "Pico Termico" })</div>
       </div>
-    </div>
-  </div>
+"@
+    } else {
+@"
+      <div class="score-box">
+        <div class="score-num" style="color:$($WinHealth.StatusColor);font-size:20px;">$($WinHealth.Status)</div>
+        <div class="score-lbl">Windows 7d + WHEA</div>
+      </div>
+      <div class="score-box">
+        <div class="score-num" style="color:$($StorageBat.DiskHealthColor);font-size:20px;">$($StorageBat.DiskHealthStatus)</div>
+        <div class="score-lbl">$(if ($StorageBat.DiskRemainingLifePct -ge 0) { "SSD ($($StorageBat.DiskRemainingLifePct)% Vida)" } else { "SSD SMART" })</div>
+      </div>
+      <div class="score-box">
+        <div class="score-num" style="color:$($ThermalSummary.StatusColor);font-size:22px;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
+        <div class="score-lbl">Temp Atual (&deg;C)</div>
+      </div>
+"@
+    }
 
-  $pwrAlertHtml
-  $win7dAlertHtml
-  $thermalAlertHtml
+    $benchTopBannerAndUsoHtml = ""
+    $benchMidAndBottomHtml = ""
+    if (-not $SomenteAuditoria) {
+        $benchTopBannerAndUsoHtml = @"
   <div class="$adaptBannerClass">
     <strong>Estresse Adaptativo Full-System ($Modo &mdash; $($stressSum.DurationSec) s):</strong> $adaptBannerTitle
     <ul style="margin:6px 0 0 18px;padding:0;">$bottlenecksHtml</ul>
@@ -6289,43 +7237,8 @@ setInterval(function () {
       $usosHtml
     </div>
   </div>
-
-  <div class="grid-2">
-    <div class="card card-good" style="margin-bottom:0;">
-      <h2 style="color:#4ADE80;border-bottom-color:#14532D;">O QUE ESTA MAQUINA VAI AGUENTAR</h2>
-      <ul class="verdict-list">$vaiHtml</ul>
-    </div>
-    <div class="card card-bad" style="margin-bottom:0;">
-      <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">O QUE NAO VAI AGUENTAR / LIMITACOES</h2>
-      <ul class="verdict-list">$naoVaiHtml</ul>
-      <h3 style="font-size:12.5px;color:#93C5FD;margin:14px 0 4px 0;text-transform:uppercase;letter-spacing:.4px;">Recomendacoes Praticas de TI</h3>
-      <ul class="verdict-list" style="color:#BAE6FD;">$recHtml</ul>
-    </div>
-  </div>
-
-  <div class="grid">
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Processador (CPU)</div>
-      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
-      <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Max: $CpuMaxMhz MHz</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Memoria RAM</div>
-      <div class="kv-val">$RamTotalGB GB ($RamAvailGB GB livre)</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails)) | Latencia: $($ramRes.LatencyNs) ns</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Armazenamento ($DiskSummaryType)</div>
-      <div class="kv-val">C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Placa de Video (GPU)</div>
-      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($PrimaryGpuName))</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($GpuList -join " | "))) | DirectX Tier $RenderTier</div>
-    </div>
-  </div>
-
+"@
+        $benchMidAndBottomHtml = @"
   <div class="card">
     <h2>Simulacao Corporativa Multitarefa &amp; Navegador Multi-Abas</h2>
     <table>
@@ -6357,10 +7270,6 @@ setInterval(function () {
 
   $furHtml
 
-  $thermalHtml
-
-  $win7dHtml
-
   <div class="card">
     <h2>Graficos do Estresse Adaptativo (Tempo Real &mdash; Malha Fechada)</h2>
     <div class="legend">
@@ -6384,82 +7293,19 @@ setInterval(function () {
     <table>
       <thead><tr><th>Subsistema / Teste</th><th>Resultado Principal</th><th>Detalhes Medidos</th><th>Indice</th></tr></thead>
       <tbody>
-        <tr>
-          <td><strong>CPU Single-Core</strong></td>
-          <td><strong>$($cpuSingle.Score) pts</strong></td>
-          <td>Crivo + Trig + SHA-256 + Matriz 96x96 em $($cpuSingle.ElapsedSeconds.ToString('0.00')) s</td>
-          <td style="width:170px;">$(Fmt-Inv $normCpuSingle 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuSingle 0)%"></div></div></td>
-        </tr>
-        <tr>
-          <td><strong>CPU Multi-Core</strong></td>
-          <td><strong>$($cpuMulti.Score) pts</strong></td>
-          <td>Pass1: $($cpuMulti.Pass1Seconds)s | Pass2: $($cpuMulti.Pass2Seconds)s | Escala: ${scaleRatio}x</td>
-          <td>$(Fmt-Inv $normCpuMulti 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuMulti 0)%"></div></div></td>
-        </tr>
-        <tr>
-          <td><strong>Raytracing 3D (CPU)</strong></td>
-          <td><strong>$($rayRes.MegaRaysPerSec) MRays/s</strong></td>
-          <td>Cena $($rayRes.Width)x$($rayRes.Height) (AA 2x2) em $($rayRes.ElapsedSeconds) s | Score: $($rayRes.Score)</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>Filtro Imagem 4K</strong></td>
-          <td><strong>$($imgRes.MegaPixelsPerSec) MP/s</strong></td>
-          <td>Gaussian Blur 5x5 + Sobel em $($imgRes.Width)x$($imgRes.Height) ($($imgRes.ElapsedSeconds) s)</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>Criptografia &amp; GZip ($($cryRes.DataMB) MB)</strong></td>
-          <td><strong>AES $($cryRes.AesMBs) MB/s</strong></td>
-          <td>SHA-256: $($cryRes.Sha256MBs) MB/s | GZip: $($cryRes.GzipMBs) MB/s</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>ERP Sort + Regex</strong></td>
-          <td><strong>$($erpRes.Score) pts</strong></td>
-          <td>$($erpRes.ItemCount) registros ordenados/filtrados em $($erpRes.ElapsedSeconds) s</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>GPU FurBench OpenGL</strong></td>
-          <td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td>
-          <td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td>
-          <td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#FB923C;"></div></div></td>
-        </tr>
-        <tr>
-          <td><strong>GPU FurMark 2 Oficial</strong></td>
-          <td><strong>$(if ($officialFurRes.Executed) { "$($officialFurRes.Score) pts ($($officialFurRes.AvgFps) FPS)" } else { "Pulada/Ausente" })</strong></td>
-          <td>$([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>GPU 3D DirectX (WPF)</strong></td>
-          <td><strong>$($gpu3dRes.MaxFluidTriangles) tris fluidos</strong></td>
-          <td>$([System.Net.WebUtility]::HtmlEncode($gpu3dSummaryTxt))</td>
-          <td>-</td>
-        </tr>
-        <tr>
-          <td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td>
-          <td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td>
-          <td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td>
-          <td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#C084FC;"></div></div></td>
-        </tr>
-        <tr>
-          <td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td>
-          <td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td>
-          <td>Modo: $cacheMode</td>
-          <td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#22C55E;"></div></div></td>
-        </tr>
-        <tr>
-          <td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td>
-          <td><strong>QD8 R $($diskRes.RandReadQd8IOPS) / W $($diskRes.RandWriteQd8IOPS) IOPS</strong></td>
-          <td>QD1 R $($diskRes.RandReadIOPS) / W $($diskRes.RandWriteIOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS</td>
-        </tr>
-        <tr>
-          <td><strong>Rajada Arquivos Pequenos</strong></td>
-          <td><strong>$($diskRes.SmallFilesPerSec) arqs/s</strong></td>
-          <td>$($diskRes.SmallFilesCount) arquivos em $($diskRes.SmallFilesSeconds) s</td>
-        </tr>
+        <tr><td><strong>CPU Single-Core</strong></td><td><strong>$($cpuSingle.Score) pts</strong></td><td>Crivo + Trig + SHA-256 + Matriz 96x96 em $($cpuSingle.ElapsedSeconds.ToString('0.00')) s</td><td style="width:170px;">$(Fmt-Inv $normCpuSingle 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuSingle 0)%"></div></div></td></tr>
+        <tr><td><strong>CPU Multi-Core</strong></td><td><strong>$($cpuMulti.Score) pts</strong></td><td>Pass1: $($cpuMulti.Pass1Seconds)s | Pass2: $($cpuMulti.Pass2Seconds)s | Escala: ${scaleRatio}x</td><td>$(Fmt-Inv $normCpuMulti 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normCpuMulti 0)%"></div></div></td></tr>
+        <tr><td><strong>Raytracing 3D (CPU)</strong></td><td><strong>$($rayRes.MegaRaysPerSec) MRays/s</strong></td><td>Cena $($rayRes.Width)x$($rayRes.Height) (AA 2x2) em $($rayRes.ElapsedSeconds) s | Score: $($rayRes.Score)</td><td>-</td></tr>
+        <tr><td><strong>Filtro Imagem 4K</strong></td><td><strong>$($imgRes.MegaPixelsPerSec) MP/s</strong></td><td>Gaussian Blur 5x5 + Sobel em $($imgRes.Width)x$($imgRes.Height) ($($imgRes.ElapsedSeconds) s)</td><td>-</td></tr>
+        <tr><td><strong>Criptografia &amp; GZip ($($cryRes.DataMB) MB)</strong></td><td><strong>AES $($cryRes.AesMBs) MB/s</strong></td><td>SHA-256: $($cryRes.Sha256MBs) MB/s | GZip: $($cryRes.GzipMBs) MB/s</td><td>-</td></tr>
+        <tr><td><strong>ERP Sort + Regex</strong></td><td><strong>$($erpRes.Score) pts</strong></td><td>$($erpRes.ItemCount) registros ordenados/filtrados em $($erpRes.ElapsedSeconds) s</td><td>-</td></tr>
+        <tr><td><strong>GPU FurBench OpenGL</strong></td><td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td><td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td><td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#FB923C;"></div></div></td></tr>
+        <tr><td><strong>GPU FurMark 2 Oficial</strong></td><td><strong>$(if ($officialFurRes.Executed) { "$($officialFurRes.Score) pts ($($officialFurRes.AvgFps) FPS)" } else { "Pulada/Ausente" })</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))</td><td>-</td></tr>
+        <tr><td><strong>GPU 3D DirectX (WPF)</strong></td><td><strong>$($gpu3dRes.MaxFluidTriangles) tris fluidos</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($gpu3dSummaryTxt))</td><td>-</td></tr>
+        <tr><td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td><td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td><td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td><td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#C084FC;"></div></div></td></tr>
+        <tr><td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td><td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td><td>Modo: $cacheMode</td><td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#22C55E;"></div></div></td></tr>
+        <tr><td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td><td><strong>QD8 R $($diskRes.RandReadQd8IOPS) / W $($diskRes.RandWriteQd8IOPS) IOPS</strong></td><td>QD1 R $($diskRes.RandReadIOPS) / W $($diskRes.RandWriteIOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS</td></tr>
+        <tr><td><strong>Rajada Arquivos Pequenos</strong></td><td><strong>$($diskRes.SmallFilesPerSec) arqs/s</strong></td><td>$($diskRes.SmallFilesCount) arquivos em $($diskRes.SmallFilesSeconds) s</td></tr>
       </tbody>
     </table>
   </div>
@@ -6483,8 +7329,153 @@ setInterval(function () {
       <tbody>$cleanupUsersHtml</tbody>
     </table>
   </div>
+"@
+    } else {
+        $benchTopBannerAndUsoHtml = @"
+  <div class="alert-ok">
+    <strong>Modo Raio-X Preventivo (Auditoria 5s):</strong> Coleta rapida de saude Windows (7 dias + WHEA), SMART SSD, Bateria, Temperatura, Conformidade e Rede sem estresse nem limpeza de arquivos (Concluido em $TotalDurSec s).
+  </div>
+"@
+    }
 
-  <div class="footer">Gerado pelo FURYBENCH PRO v2.1 ($TipoEstacao / $Modo) | 100% Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#60A5FA;text-decoration:none;">Abrir Dashboard Geral da Frota</a></div>
+    $htmlContent = @"
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>FURYBENCH PRO v3.0 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 24px; }
+  .wrap { max-width: 1160px; margin: 0 auto; }
+  .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; color: #F8FAFC; padding: 22px 26px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+  .header h1 { margin: 0 0 8px 0; font-size: 24px; letter-spacing: .3px; }
+  .header .sub { color: #94A3B8; font-size: 13px; line-height: 1.55; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.75); }
+  .btn-top { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #172554; color: #93C5FD; border: 1px solid #3B82F6; text-decoration: none; vertical-align: middle; cursor: pointer; margin-right: 6px; }
+  .btn-print { background: #14532D; color: #86EFAC; border-color: #22C55E; }
+  .kpi-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .score-box { text-align: center; background: #0B111B; border: 1px solid #1E293B; padding: 12px 16px; border-radius: 12px; min-width: 120px; }
+  .score-num { font-size: 28px; font-weight: 800; line-height: 1.05; color: #F8FAFC; }
+  .score-lbl { font-size: 10.5px; color: #94A3B8; margin-top: 6px; letter-spacing: .5px; text-transform: uppercase; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+  .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; margin-top: 12px; }
+  .uso-item { background: #0B111B; border: 1px solid #1E293B; border-radius: 10px; padding: 12px 14px; }
+  .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); margin-bottom: 18px; }
+  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #F1F5F9; border-bottom: 1px solid #1E293B; padding-bottom: 9px; letter-spacing: .2px; }
+  .card-good { background: #0C1612; border: 1px solid #166534; }
+  .card-bad  { background: #190E11; border: 1px solid #991B1B; }
+  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #E2E8F0; line-height: 1.65; }
+  .verdict-list li { margin-bottom: 6px; }
+  .kv-title { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .6px; }
+  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #F8FAFC; }
+  .kv-sub { font-size: 12px; color: #94A3B8; line-height: 1.45; }
+  .bar-wrap { background: #1E293B; border-radius: 6px; height: 8px; overflow: hidden; margin-top: 5px; }
+  .bar-fill { height: 100%; background: #38BDF8; border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: #E2E8F0; }
+  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid #1E293B; vertical-align: top; }
+  th { background: #131B2A; color: #94A3B8; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 11.5px; display: inline-block; white-space: nowrap; }
+  .alert-warn { background: #1E170B; border: 1px solid #92400E; border-left: 4px solid #F59E0B; color: #FDE68A; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
+  .alert-crit { background: #220C10; border: 1px solid #991B1B; border-left: 4px solid #EF4444; color: #FECACA; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
+  .alert-ok   { background: #0B1B13; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
+  .legend { font-size: 12px; color: #94A3B8; margin: 6px 0 12px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #CBD5E1; line-height: 1.65; max-height: 220px; overflow-y: auto; }
+  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 12px; padding-bottom: 8px; }
+  @media print {
+    body { background: #FFFFFF !important; color: #0F172A !important; padding: 8px !important; }
+    .no-print { display: none !important; }
+    .header { background: #F8FAFC !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; }
+    .card, .score-box, .uso-item { background: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; break-inside: avoid; }
+    .card-good { background: #F0FDF4 !important; border-color: #86EFAC !important; }
+    .card-bad  { background: #FEF2F2 !important; border-color: #FCA5A5 !important; }
+    .alert-ok, .alert-warn, .alert-crit { background: #F8FAFC !important; color: #0F172A !important; border-color: #94A3B8 !important; break-inside: avoid; }
+    .card h2, .kv-val, .score-num, .header h1 { color: #0F172A !important; }
+    .sub, .kv-title, .kv-sub, .score-lbl, .muted, th { color: #475569 !important; background: #F1F5F9 !important; }
+    td, .verdict-list { color: #0F172A !important; }
+    svg { background: #F8FAFC !important; border-color: #CBD5E1 !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <div style="margin-bottom:8px;">
+        <span class="pill" style="color:$stBadgeColor;border-color:$stBadgeColor;">ESTACAO: $([System.Net.WebUtility]::HtmlEncode($TipoEstacao.ToUpper()))</span>
+        <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">MODO: $([System.Net.WebUtility]::HtmlEncode($ModoExecucao.ToUpper()))</span>
+        <span class="pill" style="color:$($WinHealth.StatusColor);border-color:$($WinHealth.StatusColor);">WIN 7D: $($WinHealth.Status)</span>
+        <span class="pill" style="color:#CBD5E1;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
+        <a href="DASHBOARD_FURYBENCH.html" class="btn-top no-print">DASHBOARD GERAL &nearr;</a>
+        <button type="button" class="btn-top btn-print no-print" onclick="window.print()">IMPRIMIR / PDF</button>
+      </div>
+      <h1>FURYBENCH PRO v3.0 &mdash; $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <div class="sub">
+        Usuario: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao total: $TotalDurSec s$ativoSubHtml<br>
+        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
+      </div>
+    </div>
+    <div class="kpi-row">
+      $headerKpiHtml
+    </div>
+  </div>
+
+  $pwrAlertHtml
+  $win7dAlertHtml
+  $thermalAlertHtml
+  $benchTopBannerAndUsoHtml
+
+  <div class="grid-2">
+    <div class="card card-good" style="margin-bottom:0;">
+      <h2 style="color:#4ADE80;border-bottom-color:#14532D;">O QUE ESTA MAQUINA VAI AGUENTAR</h2>
+      <ul class="verdict-list">$vaiHtml</ul>
+    </div>
+    <div class="card card-bad" style="margin-bottom:0;">
+      <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">O QUE NAO VAI AGUENTAR / LIMITACOES</h2>
+      <ul class="verdict-list">$naoVaiHtml</ul>
+      <h3 style="font-size:12.5px;color:#93C5FD;margin:14px 0 4px 0;text-transform:uppercase;letter-spacing:.4px;">Recomendacoes Praticas de TI</h3>
+      <ul class="verdict-list" style="color:#BAE6FD;">$recHtml</ul>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:18px;">
+    <div class="card" style="margin-bottom:0;">
+      <div class="kv-title">Processador (CPU)</div>
+      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
+      <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Max: $CpuMaxMhz MHz</div>
+    </div>
+    <div class="card" style="margin-bottom:0;">
+      <div class="kv-title">Memoria RAM ($([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus)))</div>
+      <div class="kv-val">$RamTotalGB GB ($RamAvailGB GB livre)</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))$(if(-not $SomenteAuditoria){" | Latencia: $($ramRes.LatencyNs) ns"})</div>
+    </div>
+    <div class="card" style="margin-bottom:0;">
+      <div class="kv-title">Armazenamento ($DiskSummaryType)</div>
+      <div class="kv-val">C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))</div>
+    </div>
+    <div class="card" style="margin-bottom:0;">
+      <div class="kv-title">Placa de Video (GPU)</div>
+      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($PrimaryGpuName))</div>
+      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($GpuList -join " | "))) | DirectX Tier $RenderTier</div>
+    </div>
+  </div>
+
+  $storageBatHtml
+
+  $complianceHtml
+
+  $thermalHtml
+
+  $win7dHtml
+
+  $startupHtml
+
+  $benchMidAndBottomHtml
+
+  <div class="footer">Gerado pelo FURYBENCH PRO v3.0 ($TipoEstacao / $ModoExecucao) | 100% Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#60A5FA;text-decoration:none;" class="no-print">Abrir Dashboard Geral da Frota</a></div>
 </div>
 </body>
 </html>
@@ -6494,26 +7485,14 @@ setInterval(function () {
     [System.IO.File]::WriteAllText($HtmlPath, $htmlContent, $utf8Bom)
     Write-Ok "Relatorio HTML Dark Mode salvo: $HtmlPath"
 
-    $csvHeader = "Data_Hora;Maquina;Usuario;Tipo_Estacao;Modo_Teste;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Nota_Corporativo;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes;MultiAbas_Fluidez;MultiAbas_Browser_MB;FurMark2_Score;FurMark2_FPS;FurMark2_TempC;Recomendacao_Corporativa;Pico_CPU_C;Pico_GPU_C;Pico_SSD_C;Pico_Geral_C;Status_Termico;Fonte_Termica;Win7d_Status;Win7d_Desligamentos_Inesperados;Win7d_BSOD;Win7d_Termico;Win7d_Erros_Disco;Win7d_Erros_Video;Win7d_Crashes_App;Relatorio_HTML"
-
-    if (-not (Test-Path $CsvOutPath)) {
-        [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
-    } else {
-        $existingFirst = (Get-Content -Path $CsvOutPath -TotalCount 1 -Encoding UTF8)
-        if ($existingFirst -and ($existingFirst -ne $csvHeader)) {
-            $bakPath = Join-Path $OutDir ("comparativo_maquinas_backup_{0}.csv" -f $Stamp)
-            Move-Item -Path $CsvOutPath -Destination $bakPath -Force
-            [System.IO.File]::WriteAllText($CsvOutPath, $csvHeader + "`r`n", $utf8Bom)
-            Write-Warn "Comparativo CSV anterior movido para '$bakPath' devido a novas colunas."
-        }
-    }
+    $csvHeader = "Data_Hora;Maquina;Usuario;Tipo_Estacao;Modo_Teste;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Nota_Corporativo;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes;MultiAbas_Fluidez;MultiAbas_Browser_MB;FurMark2_Score;FurMark2_FPS;FurMark2_TempC;Recomendacao_Corporativa;Pico_CPU_C;Pico_GPU_C;Pico_SSD_C;Pico_Geral_C;Status_Termico;Fonte_Termica;Win7d_Status;Win7d_Desligamentos_Inesperados;Win7d_BSOD;Win7d_Termico;Win7d_Erros_Disco;Win7d_Erros_Video;Win7d_Crashes_App;Relatorio_HTML;Patrimonio;Setor;Tecnico;Win7d_WHEA;SSD_Saude;SSD_Vida_Util_Pct;SSD_Erros_SMART;Bateria_Saude_Pct;Bateria_Ciclos;RAM_Canal;TPM_Status;SecureBoot_Status;BitLocker_Status;Antivirus_Resumo;Rede_Link;Startup_Qtd"
 
     $csvLine = @(
         (Clean-CsvField $DataStr),
         (Clean-CsvField $Hostname),
         (Clean-CsvField $Usuario),
         (Clean-CsvField $TipoEstacao),
-        (Clean-CsvField $Modo),
+        (Clean-CsvField $ModoExecucao),
         (Clean-CsvField $OsCaption),
         (Clean-CsvField $PowerPlan),
         (Clean-CsvField $CpuName),
@@ -6578,11 +7557,27 @@ setInterval(function () {
         $WinHealth.DiskErrors,
         $WinHealth.GpuTdrCount,
         $WinHealth.AppCrashes,
-        (Clean-CsvField (Split-Path -Leaf $HtmlPath))
+        (Clean-CsvField (Split-Path -Leaf $HtmlPath)),
+        (Clean-CsvField $Patrimonio),
+        (Clean-CsvField $Setor),
+        (Clean-CsvField $Tecnico),
+        $WinHealth.WheaErrors,
+        (Clean-CsvField $StorageBat.DiskHealthStatus),
+        $StorageBat.DiskRemainingLifePct,
+        $StorageBat.DiskSmartErrors,
+        $(if ($StorageBat.HasBattery -and $StorageBat.BatteryHealthPct -ge 0) { Fmt-Inv $StorageBat.BatteryHealthPct 1 } else { "-1" }),
+        $StorageBat.BatteryCycles,
+        (Clean-CsvField $Compliance.RamChannelStatus),
+        (Clean-CsvField $Compliance.TpmStatus),
+        (Clean-CsvField $Compliance.SecureBootStatus),
+        (Clean-CsvField $Compliance.BitLockerStatus),
+        (Clean-CsvField $Compliance.AvSummary),
+        (Clean-CsvField $Compliance.NetLinkSummary),
+        $Compliance.StartupCount
     ) -join ";"
 
-    [System.IO.File]::AppendAllText($CsvOutPath, $csvLine + "`r`n", $utf8Bom)
-    Write-Ok "Linha adicionada ao comparativo CSV: $CsvOutPath"
+    $null = Append-FuryCsvRow -CsvPath $CsvOutPath -CsvHeader $csvHeader -CsvLine $csvLine -Stamp $Stamp
+    Write-Ok "Linha adicionada ao comparativo CSV (86 KPIs): $CsvOutPath"
 
     $DashboardPath = Join-Path $OutDir "DASHBOARD_FURYBENCH.html"
     try {
@@ -6591,6 +7586,12 @@ setInterval(function () {
     } catch {
         Write-Warn "Nao foi possivel atualizar Dashboard Geral: $($_.Exception.Message)"
     }
+
+    Sync-CentralShareAndNotify -PastaCentral $PastaCentral -LocalHtmlPath $HtmlPath -CsvHeader $csvHeader `
+        -CsvLine $csvLine -Stamp $Stamp -WebhookUrl $WebhookUrl -Hostname $Hostname -Patrimonio $Patrimonio `
+        -Setor $Setor -Tecnico $Tecnico -TipoEstacao $TipoEstacao -ModoExecucao $ModoExecucao `
+        -ScoreGeral $ScoreGeral -WinHealth $WinHealth -ThermalSummary $ThermalSummary `
+        -StorageBat $StorageBat -Compliance $Compliance -AlertarSempre ([bool]$AlertarSempre)
 
     if (-not $NoBrowser) {
         try {

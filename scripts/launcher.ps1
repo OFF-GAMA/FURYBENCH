@@ -19,6 +19,45 @@ $LhmDll       = Join-Path $KitRoot "ferramentas\LibreHardwareMonitor\LibreHardwa
 $BaixarToolsBat = Join-Path $KitRoot "BAIXAR_FERRAMENTAS_PORTATEIS.bat"
 $BaixarFurBat = Join-Path $KitRoot "BAIXAR_FURMARK_PORTATIL.bat"
 $SelfScript   = $MyInvocation.MyCommand.Path
+$ConfigFile   = Join-Path $KitRoot "furybench_config.json"
+
+function Test-PawnIoInstalled {
+    if (Test-Path "$env:ProgramFiles\PawnIO\PawnIO.sys") { return $true }
+    if (Test-Path "$env:SystemRoot\System32\drivers\PawnIO.sys") { return $true }
+    try {
+        if (Get-Service -Name "PawnIO*" -ErrorAction SilentlyContinue) { return $true }
+    } catch {}
+    try {
+        $uninst = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+                  Where-Object { $_.DisplayName -match "PawnIO" }
+        if ($uninst) { return $true }
+    } catch {}
+    return $false
+}
+
+function Load-FuryLauncherConfig {
+    $def = [pscustomobject]@{
+        TecnicoPadrao = ""
+        PastaCentral  = ""
+        WebhookUrl    = ""
+        AlertarSempre = $false
+    }
+    if (Test-Path $ConfigFile) {
+        try {
+            $raw = Get-Content -LiteralPath $ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($raw) {
+                if ($null -ne $raw.TecnicoPadrao) { $def.TecnicoPadrao = [string]$raw.TecnicoPadrao }
+                if ($null -ne $raw.PastaCentral)  { $def.PastaCentral  = [string]$raw.PastaCentral }
+                if ($null -ne $raw.WebhookUrl)    { $def.WebhookUrl    = [string]$raw.WebhookUrl }
+                if ($null -ne $raw.AlertarSempre) { $def.AlertarSempre = [bool]$raw.AlertarSempre }
+            }
+        } catch {}
+    }
+    return $def
+}
+
+$script:Cfg = Load-FuryLauncherConfig
+$PawnIoInstalled = Test-PawnIoInstalled
 
 $IsAdmin = $false
 try {
@@ -76,8 +115,8 @@ $LhmInstalled = (Test-Path $LhmDll)
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="FURYBENCH PRO v2.1 - Suite Corporativa, Auditoria Win 7d, Sensores C &amp; Estresse"
-        Width="980" Height="700" MinWidth="880" MinHeight="640"
+        Title="FURYBENCH PRO v3.0 - Homologacao Corporativa, Raio-X, SMART, Rede &amp; Estresse"
+        Width="1120" Height="770" MinWidth="980" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="#070A0F" Foreground="#E2E8F0" FontFamily="Segoe UI">
   <Window.Resources>
@@ -138,11 +177,11 @@ $LhmInstalled = (Test-Path $LhmDll)
         <StackPanel Grid.Column="0">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
             <Border Background="#0EA5E9" CornerRadius="4" Padding="7,2" Margin="0,0,10,0" VerticalAlignment="Center">
-              <TextBlock Text="FURYBENCH PRO v2.1" Foreground="#070A0F" FontWeight="ExtraBold" FontSize="11"/>
+              <TextBlock Text="FURYBENCH PRO v3.0" Foreground="#070A0F" FontWeight="ExtraBold" FontSize="11"/>
             </Border>
             <TextBlock Name="TxtDetectedBadge" Text="ESTACAO DETECTADA" Foreground="#A78BFA" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock Text="Homologacao Corporativa, Sensores Termicos C, Win 7d &amp; FurMark 2" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
+          <TextBlock Text="Homologacao Corporativa, Raio-X 5s, SMART/Bateria, Rede &amp; FurMark 2" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
           <TextBlock Name="TxtHwSummary" Text="Carregando hardware..." FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -313,29 +352,67 @@ $LhmInstalled = (Test-Path $LhmDll)
       </Grid>
     </Border>
 
-    <!-- Barra de Acoes -->
-    <Grid Grid.Row="3">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-      <StackPanel Grid.Column="0" Orientation="Horizontal">
-        <Button Name="BtnDashboard" Content="Dashboard Geral" Padding="12,10" Margin="0,0,8,0"
-                Background="#0F172A" Foreground="#38BDF8" BorderBrush="#0284C7" BorderThickness="1" FontWeight="Bold" Cursor="Hand"/>
-        <Button Name="BtnRelatorios" Content="Pasta Relatorios" Padding="12,10" Margin="0,0,8,0"
-                Background="#111827" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="12,10" Margin="0,0,8,0"
-                Background="#111827" Foreground="#FB923C" BorderBrush="#7C2D12" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnLhm" Content="Sensores C (LHM)" Padding="12,10" Margin="0,0,8,0"
-                Background="#111827" Foreground="#4ADE80" BorderBrush="#166534" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-        <Button Name="BtnElevarAdmin" Content="Elevar p/ Admin" Padding="12,10"
-                Background="#172554" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
-      </StackPanel>
-      <TextBlock Name="TxtReadySummary" Grid.Column="1" Text="" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0" TextTrimming="CharacterEllipsis"/>
-      <Button Name="BtnIniciar" Grid.Column="2" Content="INICIAR BENCHMARK FURYBENCH" Padding="22,12"
-              Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#38BDF8" BorderThickness="1" FontSize="13.5" FontWeight="Bold" Cursor="Hand"/>
-    </Grid>
+    <!-- Barra de Ativo / Rede e Barra de Acoes -->
+    <StackPanel Grid.Row="3">
+      <Border Background="#0B111B" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="Patrimonio:" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBox Name="TxtPatrimonio" Width="115" Height="26" VerticalContentAlignment="Center"
+                     Background="#070A0F" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="6,2" Margin="6,0,14,0"
+                     ToolTip="Codigo ou tag de patrimonio da maquina (opcional)"/>
+            <TextBlock Text="Setor:" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBox Name="TxtSetor" Width="130" Height="26" VerticalContentAlignment="Center"
+                     Background="#070A0F" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="6,2" Margin="6,0,14,0"
+                     ToolTip="Departamento ou setor corporativo (opcional)"/>
+            <TextBlock Text="Tecnico:" Foreground="#94A3B8" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBox Name="TxtTecnico" Width="135" Height="26" VerticalContentAlignment="Center"
+                     Background="#070A0F" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="6,2" Margin="6,0,14,0"
+                     ToolTip="Nome do tecnico responsavel (carregado de furybench_config.json se configurado)"/>
+            <TextBlock Name="TxtRedeBadge" Text="Modo Local" Foreground="#64748B" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Name="BtnPawnIo" Content="Driver CPU C (PawnIO)" Padding="10,6" Margin="0,0,8,0"
+                    Background="#422006" Foreground="#FBBF24" BorderBrush="#D97706" BorderThickness="1" FontSize="11.5" FontWeight="Bold" Cursor="Hand"
+                    Visibility="Collapsed" ToolTip="Baixar e instalar driver oficial PawnIO (~3.3 MB) para leitura termica de CPU no Windows 11"/>
+            <Button Name="BtnConfig" Content="Rede / Alertas" Padding="11,6"
+                    Background="#0F172A" Foreground="#A78BFA" BorderBrush="#6D28D9" BorderThickness="1" FontSize="11.5" FontWeight="Bold" Cursor="Hand"
+                    ToolTip="Configurar Pasta Central na Rede, Webhook Discord/Teams e Tecnico Padrao"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0" Orientation="Horizontal">
+          <Button Name="BtnDashboard" Content="Dashboard Geral" Padding="10,10" Margin="0,0,6,0"
+                  Background="#0F172A" Foreground="#38BDF8" BorderBrush="#0284C7" BorderThickness="1" FontWeight="Bold" Cursor="Hand"/>
+          <Button Name="BtnRelatorios" Content="Pasta Relatorios" Padding="10,10" Margin="0,0,6,0"
+                  Background="#111827" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+          <Button Name="BtnFurMark" Content="Abrir FurMark 2" Padding="10,10" Margin="0,0,6,0"
+                  Background="#111827" Foreground="#FB923C" BorderBrush="#7C2D12" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+          <Button Name="BtnLhm" Content="Sensores C (LHM)" Padding="10,10" Margin="0,0,6,0"
+                  Background="#111827" Foreground="#4ADE80" BorderBrush="#166534" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+          <Button Name="BtnElevarAdmin" Content="Elevar p/ Admin" Padding="10,10"
+                  Background="#172554" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+        </StackPanel>
+        <TextBlock Name="TxtReadySummary" Grid.Column="1" Text="" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+          <Button Name="BtnRaioX" Content="RAIO-X 5s" Padding="14,12" Margin="0,0,8,0"
+                  Background="#0F766E" Foreground="#FFFFFF" BorderBrush="#2DD4BF" BorderThickness="1" FontSize="12.5" FontWeight="Bold" Cursor="Hand"
+                  ToolTip="Auditoria instantanea (~5s): inventario, SMART/Bateria, WHEA/BSOD 7d, Compliance e Rede sem estresse"/>
+          <Button Name="BtnIniciar" Content="INICIAR BENCHMARK FURYBENCH" Padding="16,12"
+                  Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#38BDF8" BorderThickness="1" FontSize="13" FontWeight="Bold" Cursor="Hand"/>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
   </Grid>
 </Window>
 "@
@@ -510,9 +587,190 @@ $BtnLhm.Add_Click({
     }
 })
 
+$TxtPatrimonio = $win.FindName("TxtPatrimonio")
+$TxtSetor      = $win.FindName("TxtSetor")
+$TxtTecnico    = $win.FindName("TxtTecnico")
+$TxtRedeBadge  = $win.FindName("TxtRedeBadge")
+$BtnRaioX      = $win.FindName("BtnRaioX")
+$BtnConfig     = $win.FindName("BtnConfig")
+$BtnPawnIo     = $win.FindName("BtnPawnIo")
+$BadgeLhmRef   = $win.FindName("BadgeLhm")
+$TxtLhmRef     = $win.FindName("TxtLhmStatus")
+
+if ($script:Cfg.TecnicoPadrao -and [string]::IsNullOrWhiteSpace($TxtTecnico.Text)) {
+    $TxtTecnico.Text = $script:Cfg.TecnicoPadrao
+}
+
+function Update-FuryLauncherBadges {
+    $hasShare = -not [string]::IsNullOrWhiteSpace($script:Cfg.PastaCentral)
+    $hasHook  = -not [string]::IsNullOrWhiteSpace($script:Cfg.WebhookUrl)
+    if ($hasShare -and $hasHook) {
+        $TxtRedeBadge.Text = "Central + Webhook"
+        $TxtRedeBadge.Foreground = "#38BDF8"
+    } elseif ($hasShare) {
+        $TxtRedeBadge.Text = "Pasta Central OK"
+        $TxtRedeBadge.Foreground = "#4ADE80"
+    } elseif ($hasHook) {
+        $TxtRedeBadge.Text = "Webhook Ativo"
+        $TxtRedeBadge.Foreground = "#A78BFA"
+    } else {
+        $TxtRedeBadge.Text = "Modo Local"
+        $TxtRedeBadge.Foreground = "#64748B"
+    }
+
+    if ($LhmInstalled) {
+        if ($PawnIoInstalled) {
+            $TxtLhmRef.Text = "LHM + PAWNIO OK"
+            $TxtLhmRef.Foreground = "#22C55E"
+            $BadgeLhmRef.BorderBrush = "#166534"
+            $BtnPawnIo.Visibility = [System.Windows.Visibility]::Collapsed
+        } else {
+            $TxtLhmRef.Text = "LHM OK (SEM PAWNIO)"
+            $TxtLhmRef.Foreground = "#F59E0B"
+            $BadgeLhmRef.BorderBrush = "#92400E"
+            $BtnPawnIo.Visibility = [System.Windows.Visibility]::Visible
+        }
+    }
+}
+Update-FuryLauncherBadges
+
+function Add-FuryV3CommonArgs {
+    param([System.Collections.IList]$ArgList)
+    $pat = if ($TxtPatrimonio.Text) { $TxtPatrimonio.Text.Trim().Replace('"', '') } else { "" }
+    $set = if ($TxtSetor.Text) { $TxtSetor.Text.Trim().Replace('"', '') } else { "" }
+    $tec = if ($TxtTecnico.Text) { $TxtTecnico.Text.Trim().Replace('"', '') } else { "" }
+    $shr = if ($script:Cfg.PastaCentral) { $script:Cfg.PastaCentral.Trim().Replace('"', '') } else { "" }
+    $whk = if ($script:Cfg.WebhookUrl) { $script:Cfg.WebhookUrl.Trim().Replace('"', '') } else { "" }
+    if ($pat) { $ArgList.Add("-Patrimonio"); $ArgList.Add("`"$pat`"") }
+    if ($set) { $ArgList.Add("-Setor");      $ArgList.Add("`"$set`"") }
+    if ($tec) { $ArgList.Add("-Tecnico");    $ArgList.Add("`"$tec`"") }
+    if ($shr) { $ArgList.Add("-PastaCentral"); $ArgList.Add("`"$shr`"") }
+    if ($whk) { $ArgList.Add("-WebhookUrl");   $ArgList.Add("`"$whk`"") }
+    if ($script:Cfg.AlertarSempre) { $ArgList.Add("-AlertarSempre") }
+}
+
+$BtnRaioX.Add_Click({
+    $psArgs = New-Object System.Collections.Generic.List[string]
+    @("-NoExit", "-STA", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$BenchScript`"", "-SomenteAuditoria") | ForEach-Object { $psArgs.Add($_) }
+    Add-FuryV3CommonArgs -ArgList $psArgs
+    Start-Process -FilePath "powershell.exe" -ArgumentList $psArgs.ToArray() -WorkingDirectory $KitRoot
+    $win.Close()
+})
+
+$BtnPawnIo.Add_Click({
+    $msg = "O driver oficial PawnIO (~3.3 MB, assinado digitalmente em github.com/namazso/PawnIO.Setup) permite ao LibreHardwareMonitor ler temperaturas reais da CPU e sensores internos no Windows 11.`n`nDeseja baixar e iniciar o instalador oficial agora (sera solicitada permissao de Administrador)?"
+    $resp = [System.Windows.MessageBox]::Show($win, $msg, "Instalar Driver PawnIO (Sensores CPU)", [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+    if ($resp -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    $pawnTmp = Join-Path $env:TEMP "PawnIO_setup_furybench.exe"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe" -OutFile $pawnTmp -UseBasicParsing -TimeoutSec 60
+        if (Test-Path $pawnTmp) {
+            Start-Process -FilePath $pawnTmp -Verb RunAs -Wait
+        }
+    } catch {
+        [System.Windows.MessageBox]::Show($win, "Falha ao baixar ou executar o PawnIO_setup.exe:`n$($_.Exception.Message)", "FURYBENCH PRO v3.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+    } finally {
+        if (Test-Path $pawnTmp) { Remove-Item -LiteralPath $pawnTmp -Force -ErrorAction SilentlyContinue }
+    }
+    $PawnIoInstalled = Test-PawnIoInstalled
+    Update-FuryLauncherBadges
+})
+
+$BtnConfig.Add_Click({
+    [xml]$cfgXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="Configuracao de Rede Central e Webhooks - FURYBENCH PRO v3.0"
+        Width="560" Height="395" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#070A0F" Foreground="#E2E8F0" FontFamily="Segoe UI">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+      <TextBlock Text="REDE CENTRAL &amp; ALERTAS (furybench_config.json)" FontSize="14" FontWeight="Bold" Foreground="#38BDF8"/>
+      <TextBlock Text="Salvo localmente na pasta do kit (ignorado pelo Git para manter URLs seguras)." FontSize="11.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
+    </StackPanel>
+    <StackPanel Grid.Row="1">
+      <TextBlock Text="Tecnico Padrao:" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+      <TextBox Name="CfgTecnico" Height="28" VerticalContentAlignment="Center" Background="#0B111B" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="7,2" Margin="0,0,0,10"/>
+      <TextBlock Text="Pasta Central na Rede (UNC ex: \\SERVIDOR\FuryBench ou pasta local):" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+      <TextBox Name="CfgPasta" Height="28" VerticalContentAlignment="Center" Background="#0B111B" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="7,2" Margin="0,0,0,10"/>
+      <TextBlock Text="Webhook URL (Discord, Teams / Power Automate ou JSON POST):" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+      <TextBox Name="CfgWebhook" Height="28" VerticalContentAlignment="Center" Background="#0B111B" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="7,2" Margin="0,0,0,10"/>
+      <CheckBox Name="CfgSempre" Content="Alertar no Webhook sempre (inclusive maquinas 100% saudaveis)" Foreground="#E2E8F0" FontSize="12" Margin="0,4,0,0"/>
+    </StackPanel>
+    <Grid Grid.Row="2" Margin="0,12,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <Button Name="BtnTestarHook" Grid.Column="0" Content="Testar Webhook" Padding="12,8" Background="#1E1B4B" Foreground="#C4B5FD" BorderBrush="#6D28D9" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+      <StackPanel Grid.Column="2" Orientation="Horizontal">
+        <Button Name="BtnCfgCancelar" Content="Cancelar" Padding="14,8" Margin="0,0,8,0" Background="#111827" Foreground="#CBD5E1" BorderBrush="#334155" BorderThickness="1" Cursor="Hand"/>
+        <Button Name="BtnCfgSalvar" Content="Salvar Configuracao" Padding="16,8" Background="#2563EB" Foreground="#FFFFFF" BorderBrush="#38BDF8" BorderThickness="1" FontWeight="Bold" Cursor="Hand"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>
+"@
+    $cfgReader = New-Object System.Xml.XmlNodeReader $cfgXaml
+    $cfgWin = [Windows.Markup.XamlReader]::Load($cfgReader)
+    $cfgWin.Owner = $win
+    $cTec = $cfgWin.FindName("CfgTecnico"); $cPas = $cfgWin.FindName("CfgPasta")
+    $cWhk = $cfgWin.FindName("CfgWebhook"); $cSem = $cfgWin.FindName("CfgSempre")
+    $cTec.Text = if ($TxtTecnico.Text) { $TxtTecnico.Text.Trim() } else { $script:Cfg.TecnicoPadrao }
+    $cPas.Text = $script:Cfg.PastaCentral
+    $cWhk.Text = $script:Cfg.WebhookUrl
+    $cSem.IsChecked = [bool]$script:Cfg.AlertarSempre
+
+    $cfgWin.FindName("BtnCfgCancelar").Add_Click({ $cfgWin.Close() })
+    $cfgWin.FindName("BtnTestarHook").Add_Click({
+        $url = $cWhk.Text.Trim()
+        if ([string]::IsNullOrWhiteSpace($url)) {
+            [System.Windows.MessageBox]::Show($cfgWin, "Informe uma Webhook URL antes de testar.", "FURYBENCH PRO v3.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+            return
+        }
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $body = @{
+                content = "[FURYBENCH PRO v3.0] Teste de conexao Webhook OK na estacao $env:COMPUTERNAME."
+                text    = "[FURYBENCH PRO v3.0] Teste de conexao Webhook OK na estacao $env:COMPUTERNAME."
+                evento  = "teste_webhook"
+                maquina = $env:COMPUTERNAME
+            } | ConvertTo-Json -Depth 3
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+            $null = Invoke-RestMethod -Uri $url -Method Post -Body $bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 10
+            [System.Windows.MessageBox]::Show($cfgWin, "Webhook respondeu com sucesso!", "Teste de Webhook", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+        } catch {
+            [System.Windows.MessageBox]::Show($cfgWin, "Falha ao enviar teste:`n$($_.Exception.Message)", "Teste de Webhook", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        }
+    })
+    $cfgWin.FindName("BtnCfgSalvar").Add_Click({
+        $newCfg = [ordered]@{
+            TecnicoPadrao = $cTec.Text.Trim()
+            PastaCentral  = $cPas.Text.Trim()
+            WebhookUrl    = $cWhk.Text.Trim()
+            AlertarSempre = [bool]$cSem.IsChecked
+        }
+        $json = $newCfg | ConvertTo-Json -Depth 3
+        $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+        [System.IO.File]::WriteAllText($ConfigFile, $json, $utf8Bom)
+        $script:Cfg = [pscustomobject]$newCfg
+        if ($script:Cfg.TecnicoPadrao) { $TxtTecnico.Text = $script:Cfg.TecnicoPadrao }
+        Update-FuryLauncherBadges
+        $cfgWin.Close()
+    })
+    $null = $cfgWin.ShowDialog()
+})
+
 $BtnIniciar.Add_Click({
     $st = Get-SelectionState
-    $psArgs = @(
+    $psArgs = New-Object System.Collections.Generic.List[string]
+    @(
         "-NoExit",
         "-STA",
         "-NoProfile",
@@ -520,20 +778,21 @@ $BtnIniciar.Add_Click({
         "-File", "`"$BenchScript`"",
         "-TipoEstacao", $st.Estacao,
         "-Modo", $st.Modo
-    )
+    ) | ForEach-Object { $psArgs.Add($_) }
     $durTag = [int]$CmbDuracao.SelectedItem.Tag
-    if ($durTag -gt 0) { $psArgs += @("-DuracaoMinutos", "$durTag") }
-    if ($ChkQuick.IsChecked) { $psArgs += "-Quick" }
+    if ($durTag -gt 0) { $psArgs.Add("-DuracaoMinutos"); $psArgs.Add("$durTag") }
+    if ($ChkQuick.IsChecked) { $psArgs.Add("-Quick") }
     if (-not $ChkLimpeza.IsChecked) {
-        $psArgs += "-SemLimpeza"
+        $psArgs.Add("-SemLimpeza")
     } elseif (-not $ChkOutrosUsuarios.IsChecked) {
-        $psArgs += "-SomenteUsuarioAtual"
+        $psArgs.Add("-SomenteUsuarioAtual")
     }
-    if (-not $ChkEnergia.IsChecked) { $psArgs += "-SemAltoDesempenho" }
-    if (-not $ChkAbasReais.IsChecked) { $psArgs += "-SemNavegadorAbas" }
-    if (-not $ChkFurOficial.IsChecked) { $psArgs += "-SemFurMarkOficial" }
+    if (-not $ChkEnergia.IsChecked) { $psArgs.Add("-SemAltoDesempenho") }
+    if (-not $ChkAbasReais.IsChecked) { $psArgs.Add("-SemNavegadorAbas") }
+    if (-not $ChkFurOficial.IsChecked) { $psArgs.Add("-SemFurMarkOficial") }
+    Add-FuryV3CommonArgs -ArgList $psArgs
 
-    Start-Process -FilePath "powershell.exe" -ArgumentList $psArgs -WorkingDirectory $KitRoot
+    Start-Process -FilePath "powershell.exe" -ArgumentList $psArgs.ToArray() -WorkingDirectory $KitRoot
     $win.Close()
 })
 
@@ -547,7 +806,14 @@ if ($TestLoadOnly) {
     $null = $win.FindName("TxtLhmStatus")
     $null = $win.FindName("BtnElevarAdmin")
     $null = $win.FindName("BtnIniciar")
-    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} LhmInstalled={3} IsAdmin={4} Tabs={5}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $LhmInstalled, $IsAdmin, $StationTabs.Items.Count)
+    $null = $win.FindName("TxtPatrimonio")
+    $null = $win.FindName("TxtSetor")
+    $null = $win.FindName("TxtTecnico")
+    $null = $win.FindName("TxtRedeBadge")
+    $null = $win.FindName("BtnRaioX")
+    $null = $win.FindName("BtnConfig")
+    $null = $win.FindName("BtnPawnIo")
+    Write-Host ("LAUNCHER_LOAD_OK Estacao={0} Modo={1} FurInstalled={2} LhmInstalled={3} PawnIoInstalled={4} IsAdmin={5} Tabs={6}" -f $DetectedType, (Get-SelectionState).Modo, $FurInstalled, $LhmInstalled, $PawnIoInstalled, $IsAdmin, $StationTabs.Items.Count)
     exit 0
 }
 
