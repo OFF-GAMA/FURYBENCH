@@ -1,58 +1,83 @@
 ================================================================================
-  FURYBENCH PRO v2.1 — GUIA OPERACIONAL DE HOMOLOGAÇÃO (NOTEBOOK & DESKTOP)
+  FURYBENCH PRO v3.0 — GUIA OPERACIONAL DE HOMOLOGAÇÃO (RAIO-X, NOTEBOOK & DESKTOP)
 ================================================================================
 
 Suíte portátil, dark-mode e autocontida para pendrive ou rede, com Launcher
-para escolher o tipo de estação (NOTEBOOK ou DESKTOP / WORKSTATION), o modo
-(USO CORPORATIVO com multi-abas ou MODO PESADO / EXTREMO), Geeks3D FurMark 2,
-sensores térmicos LibreHardwareMonitor (°C), Auditoria Windows dos últimos 7 dias
-e Dashboard Geral Offline (resultados\DASHBOARD_FURYBENCH.html):
+Dark Mode, Modo RAIO-X 5s (~5-8s zero estresse), escolha de estação (NOTEBOOK ou
+DESKTOP / WORKSTATION), modos CORPORATIVO e PESADO / EXTREMO, Geeks3D FurMark 2,
+sensores térmicos LibreHardwareMonitor (°C + suporte PawnIO), Saúde SMART SSD
+e Bateria, Auditoria Windows 7 dias + Erros Hardware WHEA, Compliance TI/Rede,
+Laudo imprimível em PDF, Pasta Central na Rede, Alertas Webhook e Dashboard Geral:
 
-  1) LAUNCHER + BENCHMARK AUTOMÁTICO (FURYBENCH.bat ou RODAR_BENCHMARK.bat)
-  2) DASHBOARD GERAL DA FROTA (resultados\DASHBOARD_FURYBENCH.html)
+  1) LAUNCHER + BENCHMARK / RAIO-X (FURYBENCH.bat ou RAIOX_RAPIDO_5S.bat)
+  2) DASHBOARD GERAL DA FROTA (resultados\DASHBOARD_FURYBENCH.html ou Pasta Central)
   3) TESTE PRÁTICO NOS PROGRAMAS REAIS DA EMPRESA (Excel, Photoshop, AutoCAD...)
 
 
 --------------------------------------------------------------------------------
-PASSO 1: PREPARAR E RODAR O FURYBENCH PRO NA MÁQUINA
+PASSO 1: PREPARAR E RODAR O FURYBENCH PRO v3.0 NA MÁQUINA
 --------------------------------------------------------------------------------
 1. (Opcional se baixou apenas o código-fonte) Rode BAIXAR_FERRAMENTAS_PORTATEIS.bat
    para baixar FurMark 2.10.2 e LibreHardwareMonitor v0.9.6 com verificação
    automática SHA-256 em "ferramentas\FurMark\" e "ferramentas\LibreHardwareMonitor\".
-   (Se você baixou o ZIP completo da Release v2.1.0, ambos já vêm incluídos!)
+   (Se você baixou o ZIP completo da Release v3.0.0, ambos já vêm incluídos!)
 2. Copie a pasta inteira para o pendrive ou pasta de rede.
+   (Opcional) Configure Pasta Central na Rede e Webhook no botão "Rede / Alertas"
+   do Launcher ou usando "furybench_config.exemplo.json" como modelo para criar
+   "furybench_config.json" (ignorado pelo Git para proteger URLs e credenciais).
 3. Na máquina que você quer avaliar, dê dois cliques em:
 
-     FURYBENCH.bat   (ou RODAR_BENCHMARK.bat)
+     FURYBENCH.bat         -> Abre o Launcher Completo v3.0
+     RAIOX_RAPIDO_5S.bat   -> Auditoria expressa (~5-8s, zero estresse, sem limpeza)
 
    DICA IMPORTANTE (RECOMENDADO): Clique em "Elevar p/ Admin" no Launcher!
-   Como Administrador, o FURYBENCH PRO v2.1 desbloqueia:
+   Como Administrador, o FURYBENCH PRO v3.0 desbloqueia:
      • Leitura completa de temperaturas (°C) de CPU, SSD/NVMe e Placa-Mãe
        via LibreHardwareMonitor v0.9.6 (MPL-2.0) + curva térmica no gráfico;
-     • Limpeza segura de caches de OUTRAS contas em C:\Users\* e C:\Windows\Temp.
-4. No Launcher Dark Mode, escolha a aba NOTEBOOK ou DESKTOP e selecione:
-   - "Limpar cache de outros usuarios (C:\Users\*)" já vem marcada por padrão
+     • Leituras completas SMART de desgaste SSD e limpeza de outras contas
+       em C:\Users\* e C:\Windows\Temp.
+   Obs.: Se o badge indicar "LHM OK (SEM PAWNIO)", clique no botão "Driver CPU C
+   (PawnIO)" no Launcher para baixar e instalar sob demanda o driver oficial
+   assinado (github.com/namazso/PawnIO.Setup, ~3.3 MB) para sensores de CPU
+   no Windows 11.
+
+4. No Launcher Dark Mode, preencha opcionalmente Patrimônio / Setor / Técnico,
+   selecione NOTEBOOK ou DESKTOP (ou clique direto em RAIO-X 5s):
+   - RAIO-X 5s (-SomenteAuditoria): coleta inventário, SMART SSD, Bateria,
+     Windows 7d + WHEA, TPM 2.0, Secure Boot, BitLocker, Antivírus/EDR,
+     ativação Windows, Single/Dual-Channel RAM, link de rede + ping ao gateway,
+     câmera/áudio e itens de Startup em ~5-8s, sem estressar a máquina.
+   - "Limpar cache de outros usuarios (C:\Users\*)" já vem marcada no modo normal
      (varre Temp, Edge/Chrome/Brave/Opera/Firefox em todos os perfis, Teams e
       CrashDumps sem nunca apagar Cookies, Senhas, Favoritos, Documentos ou Downloads).
    - USO CORPORATIVO (~6 min): abre navegador isolado com 18 a 25 abas reais +
      simula 24-32 abas SaaS/Excel/Teams 1080p/Docs + FurBench + FurMark 2 720p.
    - MODO PESADO / EXTREMO (12-15+ min): burn-in máximo (CPU 64x64, RAM até 74%,
      Disco 2 GB QD8/DB, FurBench 1080p e FurMark 2 Oficial Full HD 1080p 60s).
-5. O que o relatório HTML 100% Dark Mode mostra ao final (em "resultados\"):
+
+5. O que o relatório HTML 100% Dark Mode (e botão IMPRIMIR / PDF) mostra ao final:
+   - Identificação de Patrimônio, Setor e Técnico + folha limpa @media print em PDF;
    - Nota Geral 0-100 + Nota por Uso Corporativo + O que VAI e NÃO VAI aguentar;
-   - Auditoria Windows (Últimos 7 Dias): desligamentos inesperados (Kernel-Power 41 /
-     EventLog 6008), Telas Azuis (BSOD 1001 + Minidump), desligamento térmico
-     (86/87/125), erros de disco/NTFS (7/11/51/55/129/153), TDR de vídeo (4101)
-     e falhas/travamentos de apps (1000/1002);
-   - Pico de Temperatura (°C) por componente (CPU, GPU, SSD/NVMe, ACPI) + gráfico SVG;
-   - Dashboard Geral Offline ("resultados\DASHBOARD_FURYBENCH.html"), atualizado a
-     cada teste com ranking de pico térmico (°C), alertas Windows 7d, filtros,
-     busca e link direto para cada relatório individual!
+   - Saúde SSD/NVMe (% vida útil, TB/GB gravados, erros SMART, horas) e Bateria
+     de Notebooks (% saúde, mWh projeto/atual e ciclos);
+   - Auditoria Windows (Últimos 7 Dias): Erros Críticos Hardware (WHEA IDs
+     17/18/19/20/47), desligamentos inesperados (41/6008), BSOD (1001+Minidump),
+     desligamento térmico (86/87/125), erros disco/NTFS, TDR vídeo (4101) e apps;
+   - Compliance TI & Rede: RAM Dual vs Single-Channel, TPM 2.0, Secure Boot,
+     BitLocker C:, Antivírus/EDR, Ativação, Ethernet 100 Mbps vs 1 Gbps + Ping,
+     Câmera/Áudio e Programas na Inicialização;
+   - Pico de Temperatura (°C) por componente + gráfico SVG;
+   - Dashboard Geral Offline ("resultados\DASHBOARD_FURYBENCH.html" com 86 KPIs),
+     atualizado localmente e/ou na Pasta Central da Rede + alertas Webhook!
 
    Uso avançado via linha de comando (sem abrir o Launcher):
+     powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -SomenteAuditoria -Patrimonio "PAT-01"
      powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Desktop -Modo Pesado
      powershell -STA -ExecutionPolicy Bypass -File scripts\benchmark.ps1 -TipoEstacao Notebook -Modo Corporativo
-     Flags extras: -DuracaoMinutos 15 | -Quick | -SemOtimizacao | -SomenteUsuarioAtual | -SemNavegadorAbas | -SemFurMarkOficial | -NoBrowser
+     Flags extras: -DuracaoMinutos 15 | -Quick | -Setor "..." | -Tecnico "..." |
+                   -PastaCentral "\\SRV\Share" | -WebhookUrl "https://..." | -AlertarSempre |
+                   -SemOtimizacao | -SomenteUsuarioAtual | -SemNavegadorAbas |
+                   -SemFurMarkOficial | -NoBrowser
 
 
 --------------------------------------------------------------------------------

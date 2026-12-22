@@ -23,6 +23,9 @@ resultados/*.csv
 release_assets/
 ferramentas/
 
+# Configuracao local privada de Rede/Webhook
+furybench_config.json
+
 # Temporários Python/Windows
 __pycache__/
 *.py[cod]

@@ -1,0 +1,9 @@
+{
+  "TecnicoPadrao": "",
+  "PastaCentral": "",
+  "WebhookUrl": "",
+  "AlertarSempre": false,
+  "_observacao": "Renomeie este arquivo para furybench_config.json (ignorado pelo Git) ou configure direto pelo botao 'Rede / Alertas' no Launcher.",
+  "_exemplo_PastaCentral": "\\\\SERVIDOR-TI\\FuryBench\\Central",
+  "_exemplo_WebhookUrl": "https://discord.com/api/webhooks/SEU_ID/SEU_TOKEN"
+}
