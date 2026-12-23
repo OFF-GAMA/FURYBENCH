@@ -1,46 +1,63 @@
 ================================================================================
-  FURYBENCH PRO v4.0 — MANUAL OPERACIONAL DE DIAGNOSTICO E HOMOLOGACAO
+  FURYBENCH PRO v5.0 — MANUAL OPERACIONAL DE DIAGNOSTICO E HOMOLOGACAO
 ================================================================================
 
-PROCEDIMENTO DE EXECUCAO EM 3 ETAPAS:
+FORMAS DE UTILIZACAO:
 
-1. INICIALIZACAO DO HUB PRINCIPAL
-   Execute o unico arquivo de entrada no diretorio raiz:
+A) MODO INSTALADO (APLICATIVO WINDOWS TRADICIONAL)
+   Execute "FURYBENCH_PRO_v5.0_Setup.exe" e siga o assistente classico
+   (Avancar > Avancar > Instalar > Concluir). O instalador cria atalhos na
+   Area de Trabalho, Menu Iniciar e registra o aplicativo com desinstalador
+   oficial (Uninstall.exe).
 
-     FURYBENCH.bat
+   Instalacao silenciosa para TI / implantacao em massa:
+     FURYBENCH_PRO_v5.0_Setup.exe /S
+     Opcoes: /DIR="C:\Caminho"  /ALLUSERS  /NODESKTOP  /NOSTARTMENU  /NOAUTORUN
 
-   (Abre o Hub em interface modular de 4 slides com pesquisa integrada em tempo
-    real. Para execucao automatizada sem interface, informe os parametros CLI
-    diretamente apos o nome do executavel.)
+B) MODO PORTATIL (PENDRIVE CORPORATIVO)
+   Extraia o pacote "FURYBENCH_PRO_v5.0_Portatil_Completo_Tools.zip" e execute:
 
-2. INSPECAO DE SAUDE E SELECAO DO PROTOCOLO
-   • Slide 01 (Saude): exibe telemetria ao vivo de CPU, Memoria RAM (Single vs
-     Dual-Channel), Disco / SSD SMART e Bateria / Alimentacao Energetica.
-     Recomenda-se utilizar "ELEVAR P/ ADMIN" para habilitar leitura termica
-     completa de CPU/NVMe, desgaste SMART e higienizacao de todos os perfis.
-   • Slide 02 (Ensaio): selecione Notebook ou Desktop e o protocolo desejado:
-     - Diagnostico Rapido (Raio-X, ~5-7s): auditoria preventiva sem carga.
-     - Homologacao Corporativa (~6 min): navegador isolado, Office e FurMark 2.
-     - Ensaio Intensivo (Burn-in, 12-15 min): carga maxima sustentada com
-       provisionamento automatico de ferramentas e massa pesada se ausente.
-   • Slide 03 (Parametros): ajuste opcoes de higienizacao, energia, navegador,
-     duracao e utilitarios (Provisionar Kit Completo, Copiar para Teste Manual
-     em C:\TesteMaquinas_Local, FurMark 2 GUI, LibreHardwareMonitor e PawnIO).
-   • Slide 04 (Ativo & Rede): registre Patrimonio, Setor, Responsavel Tecnico,
-     Diretorio Central UNC, Webhook (Discord/Teams/JSON) e abra o Dashboard.
+     FURYBENCH.exe   (ou FURYBENCH.bat para linha de comando / fallback)
 
-3. ANALISE DE RESULTADOS E EXPORTACAO EM PDF
-   • O laudo individual salvo em "resultados\" apresenta 5 slides navegaveis,
-     campo de pesquisa instantanea e botao "IMPRIMIR / PDF" (@media print).
-   • O painel consolidado "resultados\DASHBOARD_FURYBENCH.html" agrega todos
-     os ensaios e auditorias (86 indicadores KPI) em modo offline.
+
+--------------------------------------------------------------------------------
+MODULOS DO APLICATIVO DESKTOP (5 SLIDES + BUSCA CTRL+F)
+--------------------------------------------------------------------------------
+1. SLIDE 01 (MONITORAMENTO)
+   Exibe telemetria instantanea de CPU, Memoria RAM (Single vs Dual-Channel),
+   Disco / SSD SMART, Bateria / Energia e um Osciloscopio em Tempo Real (1 Hz)
+   para CPU %, RAM %, Disco MB/s e Temperatura (°C). Utilize "ELEVAR ADMIN" no
+   topo para leitura completa de registradores termicos e limpeza multi-perfil.
+
+2. SLIDE 02 (ENSAIO)
+   Seleciona automaticamente Desktop ou Notebook e permite escolher entre:
+   - Diagnostico Rapido (Raio-X, ~5-7s): auditoria preventiva sem carga.
+   - Homologacao Corporativa (~6 min): navegador isolado multi-abas, Office/ERP
+     e Geeks3D FurMark 2 720p.
+   - Ensaio Intensivo (Burn-in, 12-15 min): carga maxima sustentada com
+     provisionamento automatico caso ferramentas/massa pesada estejam ausentes.
+
+3. SLIDE 03 (EXECUCAO)
+   Acompanhe a barra de progresso, cronometro, mini-osciloscopio de carga e
+   console ao vivo em segundo plano (sem janela preta de CMD), com botao de
+   interrupcao segura e abertura direta do laudo gerado.
+
+4. SLIDE 04 (KIT & REDE)
+   Provisionamento completo em 1 clique, copia da massa de dados para
+   C:\TesteMaquinas_Local, abertura do FurMark 2 GUI e LibreHardwareMonitor,
+   instalacao sob demanda do Driver PawnIO e configuracao persistente de
+   Patrimonio, Setor, Tecnico, Diretorio Central UNC e Webhook.
+
+5. SLIDE 05 (LAUDOS)
+   Visualizador integrado dentro do proprio aplicativo para laudos HTML
+   individuais (5 slides), Dashboard Consolidado da Frota (86 KPIs) e
+   exportacao direta em PDF ("IMPRIMIR / EXPORTAR PDF").
 
 
 --------------------------------------------------------------------------------
 VERIFICACAO MANUAL EM APLICATIVOS CORPORATIVOS (C:\TesteMaquinas_Local)
 --------------------------------------------------------------------------------
-No Slide 03 do Hub, acione "COPIAR MASSA P/ C:\TESTEMAQUINAS_LOCAL" e abra os
-arquivos a partir do disco local interno (evitando gargalos de barramento USB):
+No Slide 04 do aplicativo, acione "COPIAR MASSA P/ C:\TESTEMAQUINAS_LOCAL":
 - [01_planilhas_e_dados] Excel (.xlsx 250k linhas + formulas) e Power BI (.csv)
 - [02_design_imagem_e_video] Photoshop (.tif 96 MP), Illustrator (.svg 100k),
   PDF 50 paginas e edicao de video 4K (.mp4 quando disponivel)

@@ -1,8 +1,12 @@
 @echo off
 chcp 65001 >nul
-title FURYBENCH PRO v4.0 - Suite Corporativa de Diagnostico e Homologacao
+title FURYBENCH PRO v5.0 - Suite Corporativa de Diagnostico e Homologacao
 
 if "%~1"=="" (
+    if exist "%~dp0FURYBENCH.exe" (
+        start "" "%~dp0FURYBENCH.exe"
+        exit /b 0
+    )
     powershell.exe -STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0scripts\launcher.ps1"
     if errorlevel 1 (
         echo [AVISO] Interface grafica indisponivel neste ambiente. Executando em modo terminal...
@@ -13,7 +17,7 @@ if "%~1"=="" (
 )
 
 echo ============================================================================
-echo   FURYBENCH PRO v4.0 - EXECUCAO VIA LINHA DE COMANDO (%*)
+echo   FURYBENCH PRO v5.0 - EXECUCAO VIA LINHA DE COMANDO (%*)
 echo ============================================================================
 echo.
 powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\benchmark.ps1" %*

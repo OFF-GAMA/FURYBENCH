@@ -1,67 +1,66 @@
-# FURYBENCH PRO v4.0 — Suíte Corporativa de Diagnóstico, Telemetria de Hardware e Homologação
+# FURYBENCH PRO v5.0 — Aplicativo Desktop Corporativo de Diagnóstico e Homologação
 
-![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v4.0-FFFFFF?style=flat-square&labelColor=121316)
+![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v5.0-FFFFFF?style=flat-square&labelColor=121316)
 ![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011%20(x64)-2D81FF?style=flat-square&logo=windows&logoColor=white)
-![Ponto de Entrada](https://img.shields.io/badge/Ponto%20de%20Entrada-%C3%9Anico%20(FURYBENCH.bat)-22C55E?style=flat-square)
-![Motores GPU & Térmico](https://img.shields.io/badge/Motores-FurMark%202%20%2B%20LibreHardwareMonitor%200.9.6-F96E46?style=flat-square&logo=opengl&logoColor=white)
-![Laudo Técnico](https://img.shields.io/badge/Laudo-Slides%20%2B%20Pesquisa%20%2B%20PDF%20%2B%20CSV%20(86%20KPIs)-9B7BFF?style=flat-square)
+![Aplicativo Desktop](https://img.shields.io/badge/Aplicativo-FURYBENCH.exe%20(%3C%20200%20KB)-FF4F17?style=flat-square)
+![Distribuição](https://img.shields.io/badge/Distribui%C3%A7%C3%A3o-Instalador%20Setup.exe%20%2B%20ZIP%20Port%C3%A1til-22C55E?style=flat-square)
+![Laudo Técnico](https://img.shields.io/badge/Laudo-Visualizador%20Integrado%20%2B%20PDF%20%2B%2086%20KPIs-06B6D4?style=flat-square)
 
-> Plataforma corporativa portátil para diagnóstico preventivo, inspeção de saúde de hardware (**CPU, Memória RAM, Armazenamento SMART e Bateria**), auditoria de logs **Windows 7 dias + WHEA**, conformidade técnica e homologação sob carga adaptativa. Desenvolvida com arquitetura visual modular em **slides e pesquisa em tempo real**, acessível por um ponto de entrada único ([`FURYBENCH.bat`](FURYBENCH.bat)).
+> Aplicativo desktop híbrido nativo para Windows (**`FURYBENCH.exe`**) com arquitetura modular em **5 slides**, **osciloscópio de telemetria em tempo real (1 Hz)**, execução assíncrona em **console integrado sem janelas CMD**, visualizador embutido de laudos **HTML/PDF** e **Dashboard Consolidado da Frota (86 KPIs)** — distribuído tanto em **Instalador Tradicional Windows (`Setup.exe`)** quanto em **Pacote Portátil para Pendrive (`.zip`)**.
 
 ---
 
-## 1. Estrutura Simplificada do Pacote
+## 1. Formas de Distribuição e Instalação
 
-O diretório principal mantém apenas o executável unificado, a documentação operacional e os subdiretórios técnicos organizados:
+| Artefato | Indicação de Uso | Características Principais |
+| :--- | :--- | :--- |
+| **`FURYBENCH_PRO_v5.0_Setup.exe`** | Instalação fixa em estações de TI, laboratório ou imagem corporativa | Assistente tradicional (**Avançar > Avançar > Instalar > Concluir**), escolha entre usuário atual ou todos os usuários, atalhos na Área de Trabalho / Menu Iniciar, registro em *Aplicativos Instalados* com `Uninstall.exe` e implantação silenciosa via `/S`. |
+| **`FURYBENCH_PRO_v5.0_Portatil_Completo_Tools.zip`** | Operação direta via **pendrive corporativo** (zero instalação) | Extrai pronto para uso com `FURYBENCH.exe`, `FURYBENCH.bat`, motores PowerShell, **Geeks3D FurMark 2.10.2** e **LibreHardwareMonitor v0.9.6**. |
 
 ```text
 FURYBENCH/
+├── app/                <-- Código-fonte C# (.NET Framework), UI Technical HUD e script app/build.ps1
 ├── arquivos_pesados/   <-- Provisionada sob demanda ou automaticamente no protocolo Burn-in
 ├── ferramentas/        <-- Binários portáteis Geeks3D FurMark 2 e LibreHardwareMonitor v0.9.6
 ├── resultados/         <-- Laudos individuais HTML/PDF, comparativo CSV (86 KPIs) e Dashboard
-├── scripts/            <-- Módulos internos, Hub WPF e modelo scripts/furybench_config.exemplo.json
-├── FURYBENCH.bat       <-- Executável único de inicialização (Hub Gráfico ou parâmetros CLI)
+├── scripts/            <-- Motor benchmark.ps1, preparar_kit.ps1 e furybench_config.exemplo.json
+├── FURYBENCH.exe       <-- Aplicativo Desktop Híbrido (< 200 KB, servidor local + bandeja + App HUD)
+├── FURYBENCH.bat       <-- Atalho / interface de compatibilidade CLI para scripts automatizados
 ├── LEIA-ME.txt         <-- Guia operacional conciso
 └── README.md           <-- Documentação técnica completa
 ```
 
 ---
 
-## 2. Hub Técnico em Slides com Pesquisa (`FURYBENCH.bat`)
+## 2. Aplicativo Desktop `FURYBENCH.exe` (5 Slides + Pesquisa `Ctrl+F`)
 
-Ao executar [`FURYBENCH.bat`](FURYBENCH.bat), o Hub ([`scripts/launcher.ps1`](scripts/launcher.ps1)) apresenta 4 slides sequenciais com barra de pesquisa em tempo real (`Ctrl+F`) e atalhos de navegação (`Alt+Seta` ou botões `< ANTERIOR` / `PROXIMO >`):
+Ao iniciar `FURYBENCH.exe` (ou `FURYBENCH.bat` sem parâmetros), o servidor local é iniciado com autenticação por token de sessão (`127.0.0.1`), ícone na bandeja do sistema e interface dedicada **Technical HUD**:
 
 | Slide | Módulo | Recursos e Telemetria Disponibilizados |
 | :--- | :--- | :--- |
-| **`01 / SAÚDE`** | **Telemetria e Saúde de Hardware** | Inspeção instantânea de **CPU** (modelo, núcleos/threads, clock MHz, carga e temperatura ACPI), **Memória RAM** (capacidade, disponibilidade, topologia Dual vs. Single-Channel e MHz), **Disco / SSD SMART** (saúde Windows, vida útil restante `%`, erros SMART e ocupação `C:`) e **Bateria & Energia** (saúde `mWh`, desgaste `%`, ciclos e plano ativo). |
-| **`02 / ENSAIO`** | **Perfil de Estação e Protocolos** | Seleção automática de topologia (**Notebook** ou **Desktop / Workstation**) e escolha entre três protocolos:<br>• **`01` Diagnóstico Rápido (Raio-X, ~5–7s):** auditoria zero carga térmica sem alterações de energia.<br>• **`02` Homologação Corporativa (~6 min):** navegador isolado multi-abas (`18`/`25`), multitarefa, subsistemas e FurMark 2 `720p`.<br>• **`03` Ensaio Intensivo / Burn-in (12–15 min):** provisiona ferramentas/massa pesada automaticamente caso ausente e aplica carga máxima sustentada com FurMark 2 `1080p`. |
-| **`03 / PARÂMETROS`** | **Parametrização e Provisionamento** | Controle granular de higienização multi-usuário, plano de energia, navegador isolado, duração customizável e utilitários: **Provisionar Kit Completo (1 Clique)**, **Copiar Massa para `C:\TesteMaquinas_Local`**, **FurMark 2 GUI**, **LibreHardwareMonitor** e instalação sob demanda do **Driver PawnIO**. |
-| **`04 / ATIVO & REDE`** | **Inventário, Rede e Laudos** | Campos de **Patrimônio**, **Setor** e **Responsável Técnico**, configuração persistente em `scripts/furybench_config.json` (**Diretório Central UNC**, **Webhook Discord/Teams/JSON**, URL alternativa de pacote e notificação) e acesso direto ao **Dashboard Consolidado** e **Repositório de Laudos**. |
+| **`01 / MONITORAMENTO`** | **Saúde & Osciloscópio Ao Vivo** | Cards instantâneos de **CPU**, **Memória RAM** (Dual vs. Single-Channel e MHz), **Disco / SSD SMART** (vida útil restante, erros e espaço `C:`) e **Bateria & Energia** (`mWh`, ciclos e plano ativo), aliados a um **Osciloscópio Canvas em tempo real (1 Hz, janela de 60s)** monitorando `CPU %`, `RAM %`, `Disco MB/s` e `Temperatura °C`. |
+| **`02 / ENSAIO`** | **Perfil e Protocolos** | Detecção automática **Desktop vs. Notebook** e seleção dos protocolos **`01 Raio-X (~5–7s)`**, **`02 Corporativo (~6 min)`** e **`03 Burn-in (12–15 min)`** com parametrização de duração, `-Quick`, provisionamento automático, higienização multi-usuário, plano energético, multi-abas isoladas e FurMark 2. |
+| **`03 / EXECUÇÃO`** | **Console & Progresso Ao Vivo** | Executa o motor sem abrir janela preta de terminal, exibindo barra de progresso por fase, cronômetro, mini-osciloscópio de carga durante o ensaio, console com filtros (`Todos` / `Avisos e Erros`), botão **Interromper Ensaio** e acesso imediato ao laudo ao concluir. |
+| **`04 / KIT & REDE`** | **Provisionamento, Utilitários & Rede** | Status de prontidão de ferramentas e massa pesada (`X/12`), botões **Provisionar Kit Completo (1 Clique)**, **Copiar Massa para `C:\TesteMaquinas_Local`**, **FurMark 2 GUI**, **LibreHardwareMonitor**, **Instalar Driver PawnIO** e configuração persistente de **Patrimônio, Setor, Técnico, Diretório UNC e Webhook** (com fallback automático para `%AppData%\FURYBENCH PRO\furybench_config.json` em instalações restritas). |
+| **`05 / LAUDOS`** | **Visualizador Integrado & PDF** | Navegação direta pelos relatórios individuais gerados em `resultados\` e pelo **Dashboard Consolidado da Frota**, com impressão/exportação em **PDF** diretamente de dentro do aplicativo. |
 
 ---
 
-## 3. Laudo HTML em Slides, Pesquisa Integrada e Impressão PDF
+## 3. Instalação Silenciosa (TI) e Linha de Comando (`CLI`)
 
-Cada execução gera um laudo individual autocontido em `resultados\` organizado em **5 slides navegáveis** com campo de pesquisa instantânea e suporte nativo à impressão corporativa (`IMPRIMIR / PDF` com folha de estilo `@media print` em fundo claro):
+### Implantação Silenciosa do Instalador (`Setup.exe`)
+```powershell
+# Instalação silenciosa padrão para o usuário atual (%LocalAppData%\FURYBENCH PRO)
+FURYBENCH_PRO_v5.0_Setup.exe /S
 
-1. **`01 / VISÃO EXECUTIVA`:** alertas críticos, classificação de adequação (`0–100`) por perfil operacional, **Capacidades Homologadas**, **Limitações Técnicas e Restrições** e recomendações de engenharia.
-2. **`02 / SAÚDE DE HARDWARE`:** cartões dedicados de **CPU**, **Memória RAM**, **Armazenamento SMART**, **Bateria/Alimentação** e curva térmica completa (`°C`) via LibreHardwareMonitor / `nvidia-smi` / FurMark 2 / ACPI.
-3. **`03 / WINDOWS 7D & WHEA`:** auditoria dos últimos 7 dias para erros de hardware **WHEA** (`IDs 17, 18, 19, 20, 47`), desligamentos inesperados (`41`/`6008`), **BSOD** (`1001`/Minidump), desligamento térmico (`86/87/125`), erros de disco/NTFS (`7/11/51/55/129/153`), reset de driver de vídeo (`TDR 4101`) e travamentos de aplicativos (`1000/1002`).
-4. **`04 / BENCHMARKS`:** métricas por subsistema (CPU Single/Multi, Raytracing, Imagem 4K, AES/SHA-256/GZip, ERP, DirectX, FurBench OpenGL, FurMark 2, RAM/latência, Disco sem cache `FILE_FLAG_NO_BUFFERING`, cargas reais do kit, controlador adaptativo em malha fechada e relatório de higienização por perfil em `C:\Users\*`).
-5. **`05 / COMPLIANCE & BOOT`:** canal de RAM, **TPM 2.0**, **Secure Boot**, **BitLocker (`C:`)**, **Antivírus/EDR (`SecurityCenter2`)**, ativação do Windows, link Ethernet (`100 Mbps` vs `1 Gbps+`) com latência de ping ao gateway, periféricos de videoconferência e lista completa de programas na inicialização (`Startup`).
+# Instalação corporativa para todos os usuários (%ProgramFiles%\FURYBENCH PRO)
+FURYBENCH_PRO_v5.0_Setup.exe /S /ALLUSERS /DIR="C:\Program Files\FURYBENCH PRO" /NODESKTOP
 
----
+# Desinstalação silenciosa completa via linha de comando
+Uninstall.exe /S
+```
 
-## 4. Provisionamento Automatizado (`scripts/preparar_kit.ps1`)
-
-O módulo de provisionamento unificado valida espaço livre (`>= 2,5 GB`) e prepara o ambiente em etapa única:
-- **Ferramentas Portáteis:** Geeks3D FurMark 2.10.2 e LibreHardwareMonitor v0.9.6 validados por **SHA-256** (já incluídos no ZIP portátil de Release).
-- **Massa de Dados Pesada (`~1,3–1,5 GB`):** busca inicialmente espelho em **Diretório Central de Rede**, pacote local `arquivos_pesados_v1.zip` em `Downloads` ou URL configurada; na ausência de pacote externo, compila e executa um **gerador nativo `.NET / C#` offline** (gerando CSV `2M` linhas, JSONL `255 MB`, ZIP `15.000` arquivos, TIFF `96 MP`, XLSX `250k` linhas, PDF `50` páginas, SVG `100k`, STL `1,5M` triângulos, OBJ, DXF R12 e arquivo streaming `270 MB`, além de completar `.mp4` e `.sqlite` caso Python+OpenCV estejam presentes).
-
----
-
-## 5. Execução via Linha de Comando (`FURYBENCH.bat` / `scripts/benchmark.ps1`)
-
+### Execução Direta via CLI (`FURYBENCH.exe` / `FURYBENCH.bat`)
 ```powershell
 # Diagnóstico preventivo rápido (~5-7s) com registro patrimonial
 FURYBENCH.bat -SomenteAuditoria -Patrimonio "PAT-0142" -Setor "Engenharia" -Tecnico "Responsavel"
@@ -75,6 +74,18 @@ FURYBENCH.bat -TipoEstacao Desktop -Modo Pesado -DuracaoMinutos 15 -PrepararTudo
 # Homologação Notebook com consolidação em diretório central de rede
 FURYBENCH.bat -TipoEstacao Notebook -Modo Corporativo -PastaCentral "\\SERVIDOR\FuryBench"
 ```
+
+---
+
+## 4. Compilação Reprodutível a partir do Código-Fonte
+
+O projeto dispensa SDKs externos de `.NET`, `Rust` ou `Electron` na máquina de build — utiliza exclusivamente o compilador nativo **`csc.exe`** presente no Windows:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File app\build.ps1
+```
+
+O script regenera `app\furybench.ico`, compila `FURYBENCH.exe`, compila `Uninstall.exe`, gera o pacote portátil `release_assets\FURYBENCH_PRO_v5.0_Portatil_Completo_Tools.zip` e empacota o instalador `release_assets\FURYBENCH_PRO_v5.0_Setup.exe` (< 48 MiB).
 
 ---
 

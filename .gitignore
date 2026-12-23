@@ -19,8 +19,10 @@ resultados/*.html
 resultados/*.csv
 !resultados/.gitkeep
 
-# Pacote ZIP local de Releases e ferramentas externas opcionais
+# Pacote ZIP local de Releases, artefatos intermediarios e ferramentas externas opcionais
 release_assets/
+app/bin/
+*.pdb
 ferramentas/
 
 # Configuracao local privada de Rede/Webhook
