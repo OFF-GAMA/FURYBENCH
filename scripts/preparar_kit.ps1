@@ -948,7 +948,7 @@ function Ensure-HeavyKitFiles {
     )
 
     if ($needAnyNative) {
-        Write-PrepInfo "Compilando gerador nativo Windows (.NET/C# - nao precisa Python nem internet)..."
+        Write-PrepInfo "Compilando gerador nativo Windows (.NET / C# — execucao local independente de Python ou rede)..."
         Add-Type -TypeDefinition $NativePrepCsharp -ReferencedAssemblies @("System.Drawing.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll")
 
         if ($ForcarRegerar -or -not (Test-Path $csvPath))   { Write-PrepInfo "[1/11] Gerando CSV 2M linhas (~201 MB)..."; [KitPrep.NativeGen]::GenerateCsv2M($csvPath) }
@@ -989,14 +989,14 @@ function Ensure-HeavyKitFiles {
     }
 
     $invAfter = Get-FuryKitInventory
-    Write-PrepOk ("Arquivos pesados prontos! Total: {0} itens ({1} GB) em {2}" -f $invAfter.HeavyCount, $invAfter.HeavyGB, $ArqDir)
+    Write-PrepOk ("Massa de dados provisionada: {0} arquivos ({1} GB) em {2}" -f $invAfter.HeavyCount, $invAfter.HeavyGB, $ArqDir)
 }
 
 function Copy-HeavyToLocalDisk {
-    Write-PrepSec "Copiando Arquivos Pesados para C:\TesteMaquinas_Local"
+    Write-PrepSec "Copiando Massa de Dados para Disco Local (C:\TesteMaquinas_Local)"
     $inv = Get-FuryKitInventory
     if ($inv.HeavyCount -lt 5) {
-        Write-PrepWarn "Arquivos pesados ainda nao foram gerados nesta pasta. Preparando primeiro..."
+        Write-PrepWarn "Massa de dados ausente neste diretorio. Executando provisionamento inicial..."
         Ensure-HeavyKitFiles
     }
     $dest = "C:\TesteMaquinas_Local"
@@ -1034,6 +1034,6 @@ switch ($Acao) {
         Install-AllPortableTools
         Ensure-HeavyKitFiles
         if ($IncluirPawnIo) { Install-PawnIoDriverNow }
-        Write-PrepOk "TUDO PRONTO NUMA LAPADA SO! Suite 100% armada para estresse maximo."
+        Write-PrepOk "Provisionamento concluido com exito. Suite preparada para ensaios de carga sustentada."
     }
 }

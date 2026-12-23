@@ -133,9 +133,9 @@ $BenchStartTime = Get-Date
 try { Clear-Host } catch { }
 Write-Host "============================================================================" -ForegroundColor Cyan
 if ($SomenteAuditoria) {
-    Write-Host ("  FURYBENCH PRO v3.1 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO v4.0 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
 } else {
-    Write-Host ("  FURYBENCH PRO v3.1 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO v4.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
 }
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Info ("Pasta do Kit : " + $KitRoot)
@@ -3302,7 +3302,7 @@ namespace KitBench
                 _throttleDropTicks = 0;
 
                 List<string> reasons = new List<string>();
-                if (maxJitter > 300.0) { reasons.Add(string.Format("Engasgo/Jitter {0:0}ms", maxJitter)); _sawCpuJitter = true; }
+                if (maxJitter > 300.0) { reasons.Add(string.Format("Latencia/Jitter {0:0}ms", maxJitter)); _sawCpuJitter = true; }
                 if (ramPct >= 88.0 || oomNow)
                 {
                     reasons.Add(string.Format("RAM {0:0}%", ramPct));
@@ -3467,11 +3467,11 @@ namespace KitBench
                 sum.ThermalStabilityPct = 100.0;
             }
 
-            if (_sawCpuJitter) sum.Bottlenecks.Add("CPU / Agendador engasgou sob carga maxima (picos de latencia no sistema)");
-            if (_sawRamLimit) sum.Bottlenecks.Add("Memoria RAM atingiu limite operacional (>84%) — controlador aliviou alocacao");
+            if (_sawCpuJitter) sum.Bottlenecks.Add("CPU / Escalonador apresentou picos de latencia sob carga maxima");
+            if (_sawRamLimit) sum.Bottlenecks.Add("Memoria RAM atingiu limite operacional (>84%) — controlador reduziu alocacao");
             if (_sawDiskLimit) sum.Bottlenecks.Add("Disco interno saturou sob I/O concorrente (>1200 ms por operacao)");
-            if (_sawThrottle) sum.Bottlenecks.Add("Queda de vazao sustentada por provavel Thermal Throttling / limite TDP");
-            if (sum.Bottlenecks.Count == 0) sum.Bottlenecks.Add("Nenhum gargalo critico detectado — segurou a carga sustentada sem recuar.");
+            if (_sawThrottle) sum.Bottlenecks.Add("Reducao de vazao sustentada por provavel Thermal Throttling / limite TDP");
+            if (sum.Bottlenecks.Count == 0) sum.Bottlenecks.Add("Nenhum gargalo critico detectado — carga sustentada mantida sem reducao de nivel.");
 
             return sum;
         }
@@ -3500,7 +3500,7 @@ namespace KitBench
 if ($PrepararTudo -and -not $SomenteAuditoria) {
     $prepScript = Join-Path $ScriptDir "preparar_kit.ps1"
     if (Test-Path -LiteralPath $prepScript) {
-        Write-Sec "0/8 - Preparando kit completo numa lapada so (Ferramentas + Arquivos Pesados)"
+        Write-Sec "0/8 - Provisionando kit completo (Ferramentas Portateis + Massa de Dados)"
         try {
             $prepArgs = @{ Acao = "Tudo" }
             if (-not [string]::IsNullOrWhiteSpace($PastaCentral)) { $prepArgs.PastaCentral = $PastaCentral }
@@ -4968,7 +4968,7 @@ function Send-FuryWebhookNotification {
         $payloadObj = $null
         if ($WebhookUrl -match 'discord(?:app)?\.com/api/webhooks') {
             $payloadObj = @{
-                username = "FURYBENCH PRO v3.1"
+                username = "FURYBENCH PRO v4.0"
                 embeds   = @(@{
                     title       = "[$sevLabel] FURYBENCH PRO - $Hostname ($TipoEstacao / $ModoExecucao)"
                     description = $WinHealth.Summary
@@ -4989,7 +4989,7 @@ function Send-FuryWebhookNotification {
                 "@context"   = "http://schema.org/extensions"
                 themeColor   = $colorHex
                 summary      = "FURYBENCH [$sevLabel] $Hostname"
-                title        = "FURYBENCH PRO v3.1 [$sevLabel] - $Hostname$metaStr"
+                title        = "FURYBENCH PRO v4.0 [$sevLabel] - $Hostname$metaStr"
                 text         = $msgSummary
                 sections     = @(@{
                     facts = @(
@@ -5003,7 +5003,7 @@ function Send-FuryWebhookNotification {
             }
         } else {
             $payloadObj = @{
-                source        = "FURYBENCH PRO v3.1"
+                source        = "FURYBENCH PRO v4.0"
                 severity      = $sevLabel
                 timestamp     = (Get-Date).ToString("o")
                 hostname      = $Hostname
@@ -5185,51 +5185,54 @@ function Update-FuryBenchDashboard {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v3.1 - Dashboard Geral da Frota</title>
+<title>FURYBENCH PRO v4.0 — Painel Consolidado da Frota</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 22px; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 24px; }
   .wrap { max-width: 1380px; margin: 0 auto; }
-  .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; padding: 20px 24px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
-  .header h1 { margin: 0 0 6px 0; font-size: 22px; color: #F8FAFC; }
-  .header .sub { color: #94A3B8; font-size: 13px; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; border: 1px solid rgba(56,189,248,0.4); background: rgba(14,165,233,0.12); color: #38BDF8; margin-bottom: 8px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .kpi { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 15px 17px; }
-  .kpi-lbl { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; }
-  .kpi-val { font-size: 25px; font-weight: 800; margin: 6px 0 3px 0; color: #F8FAFC; }
-  .kpi-sub { font-size: 12px; color: #94A3B8; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 16px; margin-bottom: 18px; }
-  .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
-  .card h2 { margin: 0 0 12px 0; font-size: 15.5px; color: #F1F5F9; border-bottom: 1px solid #1E293B; padding-bottom: 8px; }
+  .mono { font-family: 'Consolas', 'Cascadia Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: .09em; }
+  .header { background: #101014; border: 1px solid rgba(242,241,238,0.16); padding: 20px 24px; border-radius: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .header h1 { margin: 0 0 6px 0; font-size: 22px; color: #FFFFFF; font-weight: 600; letter-spacing: -0.02em; }
+  .header .sub { color: #9B9A9A; font-size: 12.5px; }
+  .pill { display: inline-block; padding: 4px 10px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; border: 1px solid #2D81FF; background: #060607; color: #74AAFF; margin-bottom: 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 1px; background: rgba(242,241,238,0.16); border: 1px solid rgba(242,241,238,0.16); margin-bottom: 16px; }
+  .kpi { background: #101014; border: none; border-radius: 0; padding: 16px 18px; }
+  .kpi-lbl { font-family: 'Consolas', monospace; font-size: 10px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
+  .kpi-val { font-size: 25px; font-weight: 700; margin: 6px 0 3px 0; color: #FFFFFF; }
+  .kpi-sub { font-size: 12px; color: #9B9A9A; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 12.5px; text-transform: uppercase; letter-spacing: .09em; color: #FFFFFF; border-bottom: 1px solid rgba(242,241,238,0.16); padding-bottom: 9px; }
   .bar-row { margin-bottom: 11px; }
   .bar-meta { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; gap: 8px; }
-  .bar-track { background: #0A0F18; border: 1px solid #1E293B; border-radius: 6px; height: 11px; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 5px; transition: width .2s ease; }
-  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; background: #0B111B; border: 1px solid #1E293B; border-radius: 10px; padding: 12px; }
-  input[type="text"], select { background: #111827; color: #F1F5F9; border: 1px solid #334155; border-radius: 7px; padding: 7px 11px; font-size: 13px; outline: none; }
+  .bar-track { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; height: 9px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 0; transition: width .2s ease; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px; }
+  input[type="text"], select { background: #121316; color: #FFFFFF; border: 1px solid rgba(242,241,238,0.28); border-radius: 0; padding: 8px 11px; font-size: 12.5px; outline: none; }
+  input[type="text"]:focus, select:focus { border-color: #74AAFF; }
   input[type="text"] { min-width: 240px; flex: 1; }
-  .btn-pill { background: #111827; color: #CBD5E1; border: 1px solid #334155; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .btn-pill.active { background: #1D4ED8; color: #FFFFFF; border-color: #60A5FA; }
-  .table-wrap { overflow-x: auto; border: 1px solid #1E293B; border-radius: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: #E2E8F0; }
-  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid #1E293B; vertical-align: top; }
-  th { background: #131B2A; color: #94A3B8; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; cursor: pointer; user-select: none; white-space: nowrap; }
-  th:hover { color: #38BDF8; }
-  .badge { padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; }
-  .btn-open { display: inline-block; padding: 5px 11px; border-radius: 7px; background: #172554; color: #93C5FD; border: 1px solid #3B82F6; text-decoration: none; font-weight: 700; font-size: 12px; white-space: nowrap; }
-  .btn-open:hover { background: #1E3A8A; }
-  .muted { color: #64748B; font-size: 11.5px; }
-  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 10px; }
+  .btn-pill { background: #121316; color: #F2F1EE; border: 1px solid rgba(242,241,238,0.28); border-radius: 0; padding: 7px 12px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
+  .btn-pill:hover { border-color: #FFFFFF; }
+  .btn-pill.active { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
+  .table-wrap { overflow-x: auto; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: #F2F1EE; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(242,241,238,0.12); vertical-align: top; }
+  th { background: #060607; color: #9B9A9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: #FFFFFF; }
+  .badge { padding: 3px 8px; border-radius: 0; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; display: inline-block; white-space: nowrap; border: 1px solid rgba(242,241,238,0.2); }
+  .btn-open { display: inline-block; padding: 6px 11px; border-radius: 0; background: #FFFFFF; color: #0B0B0C; border: 1px solid #FFFFFF; text-decoration: none; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; text-transform: uppercase; white-space: nowrap; }
+  .btn-open:hover { opacity: 0.82; }
+  .muted { color: #9B9A9A; font-size: 11.5px; }
+  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11px; color: #6F7075; margin-top: 12px; text-transform: uppercase; letter-spacing: .08em; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="header">
     <div>
-      <div class="pill">FURYBENCH PRO v3.1 &mdash; DASHBOARD ENTERPRISE DA FROTA</div>
-      <h1>Monitoramento de Temperaturas (&deg;C), Saude SSD/Bateria, Windows 7d e Conformidade</h1>
-      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (86 KPIs | 100% Offline)</div>
+      <div class="pill">FURYBENCH PRO v4.0 // PAINEL CONSOLIDADO DA FROTA</div>
+      <h1>Telemetria Termica (&deg;C), Saude de Hardware, Windows 7d e Conformidade</h1>
+      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (86 indicadores KPI | Execucao Offline)</div>
     </div>
     <div>
       <button class="btn-pill" onclick="resetFilters()">Limpar Filtros</button>
@@ -5291,7 +5294,7 @@ function Update-FuryBenchDashboard {
     </div>
   </div>
 
-  <div class="footer">FURYBENCH PRO v3.1 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
+  <div class="footer">FURYBENCH PRO v4.0 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
 </div>
 
 <script>
@@ -6290,9 +6293,9 @@ if (-not $SomenteAuditoria) {
     $useGpuInStress = (-not $NoGui -and $glProbe.Success -and $glProbe.HasShaders)
     if ($useGpuInStress) {
         $gpuResTxt = if ($isPesado) { "1024x600 PESADO" } else { "760x440" }
-        Write-Info "Empurrando CPU + GPU OpenGL ($gpuResTxt) + RAM + Disco juntos em malha fechada..."
+        Write-Info "Aplicando carga combinada CPU + GPU OpenGL ($gpuResTxt) + RAM + Disco em malha fechada..."
     } else {
-        Write-Info "Empurrando CPU + RAM + Disco juntos em malha fechada, com reducao automatica se engasgar..."
+        Write-Info "Aplicando carga combinada CPU + RAM + Disco em malha fechada com controle adaptativo de latencia..."
     }
     Write-Info "----------------------------------------------------------------------------------------------------"
 
@@ -6474,68 +6477,68 @@ if (-not $SomenteAuditoria) {
 
     # Perfil 1: Planilhas e Dados
     $crit1 = @(); $res1 = @()
-    if ($RamTotalGB -lt 7.5) { $crit1 += "RAM muito baixa ($RamTotalGB GB) para Excel pesado e Power BI" }
-    elseif ($RamTotalGB -lt 15.0) { $res1 += "RAM de $RamTotalGB GB pode apertar com Power BI + planilhas grandes juntos" }
-    if ($IsHddSlow) { $crit1 += "Disco muito lento ($($diskRes.RandReadIOPS) IOPS) trava carga de CSVs e cache" }
-    if ($cpuSingle.Score -lt 650) { $crit1 += "CPU Single-Core fraca ($($cpuSingle.Score)) deixa recalculo lento" }
-    elseif ($cpuSingle.Score -lt 1050) { $res1 += "CPU Single-Core mediana ($($cpuSingle.Score)): recalculos >200k linhas levam alguns segundos" }
-    if ($stressSum.AvgLoadPct -lt 65) { $res1 += "Sob estresse sustentado o sistema recuou carga para $($stressSum.AvgLoadPct)%" }
-    $p1 = Avaliar-Perfil "Planilhas e Dados (Excel, CSV, Power BI)" $crit1 $res1 "Aguenta planilhas de 250k+ linhas e bases grandes com folga."
+    if ($RamTotalGB -lt 7.5) { $crit1 += "RAM insuficiente ($RamTotalGB GB) para planilhas de alta densidade e Power BI" }
+    elseif ($RamTotalGB -lt 15.0) { $res1 += "RAM de $RamTotalGB GB apresenta margem reduzida com Power BI e planilhas extensas simultaneas" }
+    if ($IsHddSlow) { $crit1 += "Armazenamento com baixa taxa de IOPS ($($diskRes.RandReadIOPS) IOPS) limita carga de CSVs e cache" }
+    if ($cpuSingle.Score -lt 650) { $crit1 += "Desempenho CPU Single-Core reduzido ($($cpuSingle.Score)) eleva tempo de recalculo" }
+    elseif ($cpuSingle.Score -lt 1050) { $res1 += "CPU Single-Core intermediaria ($($cpuSingle.Score)): recalculos acima de 200k linhas demandam alguns segundos" }
+    if ($stressSum.AvgLoadPct -lt 65) { $res1 += "Sob estresse sustentado o controlador reduziu a carga media para $($stressSum.AvgLoadPct)%" }
+    $p1 = Avaliar-Perfil "Planilhas e Dados (Excel, CSV, Power BI)" $crit1 $res1 "Apta para planilhas de 250k+ linhas e bases extensas com margem operacional."
 
     # Perfil 2: Design, Imagem e Video
     $crit2 = @(); $res2 = @()
-    if ($RamTotalGB -lt 7.5) { $crit2 += "RAM insuficiente ($RamTotalGB GB) para Photoshop 96MP e timeline 4K" }
-    elseif ($RamTotalGB -lt 15.0) { $res2 += "RAM de $RamTotalGB GB limita camadas pesadas e edicao 4K simultanea (ideal 32 GB)" }
-    if ($IsHddSlow) { $crit2 += "Disco lento ($($diskRes.SeqReadMBs) MB/s) causa engasgos graves em video 4K e scratch disk" }
-    elseif ($diskRes.SeqReadMBs -lt 450) { $res2 += "Leitura sequencial ($($diskRes.SeqReadMBs) MB/s) justa para 4K de alto bitrate" }
-    if ($PrimaryGpuName -eq "Nao identificada") { $res2 += "GPU nao detectada: confirme se ha GPU dedicada para aceleracao 4K/efeitos" }
-    elseif (-not $HasDedicatedGpu) { $res2 += "Sem GPU dedicada ($PrimaryGpuName): exportacao 4K e efeitos pesados rodam mais lentos" }
-    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res2 += "VRAM limitada (~$BestVramGB GB) para efeitos 4K pesados" }
-    if ($furRes.Success -and $furRes.FurScore -lt 350) { $res2 += "GPU OpenGL modesta ($($furRes.FurScore) pts FurBench): edicao 4K com efeitos pesados pode engasgar" }
-    if ($imgRes.MegaPixelsPerSec -lt 25) { $res2 += "Filtros de imagem em CPU modestos ($($imgRes.MegaPixelsPerSec) MP/s)" }
-    if ($cpuMulti.Score -lt 2500) { $crit2 += "CPU Multi-Core baixa ($($cpuMulti.Score)) para renderizacao de video e PDFs pesados" }
-    $p2 = Avaliar-Perfil "Design, Imagem e Video (Photoshop, PDF, 4K)" $crit2 $res2 "Excelente folego para imagens 96MP, filtros, PDFs e edicao 4K."
+    if ($RamTotalGB -lt 7.5) { $crit2 += "RAM insuficiente ($RamTotalGB GB) para manipulacao de imagens 96MP e edicao 4K" }
+    elseif ($RamTotalGB -lt 15.0) { $res2 += "RAM de $RamTotalGB GB limita projetos com multiplas camadas e edicao 4K simultanea (recomendado 32 GB)" }
+    if ($IsHddSlow) { $crit2 += "Armazenamento lento ($($diskRes.SeqReadMBs) MB/s) ocasiona quedas de quadros em midia 4K e disco de trabalho" }
+    elseif ($diskRes.SeqReadMBs -lt 450) { $res2 += "Leitura sequencial ($($diskRes.SeqReadMBs) MB/s) proxima ao limite minimo para fluxos 4K de alto bitrate" }
+    if ($PrimaryGpuName -eq "Nao identificada") { $res2 += "GPU nao detectada: validar presenca de aceleradora grafica dedicada para fluxos 4K" }
+    elseif (-not $HasDedicatedGpu) { $res2 += "Ausencia de GPU dedicada ($PrimaryGpuName): exportacao 4K e filtros complexos apresentam maior tempo de processamento" }
+    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res2 += "VRAM limitada (~$BestVramGB GB) para efeitos 4K complexos" }
+    if ($furRes.Success -and $furRes.FurScore -lt 350) { $res2 += "Desempenho GPU OpenGL modesto ($($furRes.FurScore) pts FurBench): fluxos 4K com efeitos pesados podem apresentar quedas de fluidez" }
+    if ($imgRes.MegaPixelsPerSec -lt 25) { $res2 += "Taxa de filtragem de imagem em CPU moderada ($($imgRes.MegaPixelsPerSec) MP/s)" }
+    if ($cpuMulti.Score -lt 2500) { $crit2 += "Capacidade CPU Multi-Core reduzida ($($cpuMulti.Score)) para renderizacao de video e PDFs densos" }
+    $p2 = Avaliar-Perfil "Design, Imagem e Video (Photoshop, PDF, 4K)" $crit2 $res2 "Capacidade adequada para imagens 96MP, filtragem, PDFs densos e edicao 4K."
 
     # Perfil 3: 3D, Arquitetura e CAD
     $crit3 = @(); $res3 = @()
-    if ($PrimaryGpuName -eq "Nao identificada") { $res3 += "GPU nao detectada: confirme manualmente se ha placa dedicada para 3D/CAD" }
-    elseif (-not $HasDedicatedGpu) { $crit3 += "Sem GPU dedicada ($PrimaryGpuName): viewports 3D/Revit/Blender pesados vao sofrer" }
-    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res3 += "VRAM de ~$BestVramGB GB e apertada para cenas 3D grandes (ideal >= 6 GB)" }
+    if ($PrimaryGpuName -eq "Nao identificada") { $res3 += "GPU nao detectada: validar manualmente disponibilidade de aceleradora grafica para 3D/CAD" }
+    elseif (-not $HasDedicatedGpu) { $crit3 += "Ausencia de GPU dedicada ($PrimaryGpuName): viewports 3D/Revit/Blender complexos terao degradacao severa de FPS" }
+    elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) { $res3 += "VRAM de ~$BestVramGB GB restrita para cenas 3D de alta densidade (recomendado >= 6 GB)" }
     if ($furRes.Success -and ($furRes.MaxLevel -le 3 -or $furRes.FurScore -lt 450)) {
         $res3 += "Desempenho de shader GPU modesto ($($furRes.AvgFps) FPS medio no nivel $($furRes.MaxLevel)/10 do FurBench)"
     }
     if ($gpu3dRes.Success -and $gpu3dRes.MaxFluidTriangles -gt 0 -and $gpu3dRes.MaxFluidTriangles -lt 100000) {
-        $res3 += "Viewport 3D DirectX ficou fluida apenas ate $($gpu3dRes.MaxFluidTriangles) triangulos"
+        $res3 += "Viewport 3D DirectX manteve fluidez apenas ate $($gpu3dRes.MaxFluidTriangles) triangulos"
     }
-    if ($RamTotalGB -lt 7.5) { $crit3 += "RAM de $RamTotalGB GB insuficiente para modelos 3D e plantas pesadas" }
-    elseif ($RamTotalGB -lt 15.0) { $res3 += "RAM de $RamTotalGB GB aguenta CAD 2D, mas aperta em Revit/Blender pesados" }
-    if ($cpuSingle.Score -lt 950) { $res3 += "CPU Single-Core ($($cpuSingle.Score)) abaixo do ideal para fluidez de viewport CAD" }
-    if ($IsHddSlow) { $crit3 += "Disco lento atrasa abertura de bibliotecas, texturas e projetos CAD" }
-    if ($stressSum.ThermalStabilityPct -lt 78) { $res3 += "Estabilidade termica de $($stressSum.ThermalStabilityPct)% em carga continua pode reduzir FPS em renders longos" }
-    $p3 = Avaliar-Perfil "3D, Arquitetura e CAD (AutoCAD, Revit, Blender)" $crit3 $res3 "Pronta para modelagem 3D, plantas complexas e renderizacao."
+    if ($RamTotalGB -lt 7.5) { $crit3 += "RAM de $RamTotalGB GB insuficiente para modelos 3D e plantas complexas" }
+    elseif ($RamTotalGB -lt 15.0) { $res3 += "RAM de $RamTotalGB GB atende CAD 2D, porem apresenta restricao em projetos Revit/Blender extensos" }
+    if ($cpuSingle.Score -lt 950) { $res3 += "CPU Single-Core ($($cpuSingle.Score)) abaixo do recomendado para responsividade de viewport CAD" }
+    if ($IsHddSlow) { $crit3 += "Armazenamento lento eleva tempo de carga de bibliotecas, texturas e projetos CAD" }
+    if ($stressSum.ThermalStabilityPct -lt 78) { $res3 += "Estabilidade termica de $($stressSum.ThermalStabilityPct)% em carga continua pode reduzir FPS em renderizacoes prolongadas" }
+    $p3 = Avaliar-Perfil "3D, Arquitetura e CAD (AutoCAD, Revit, Blender)" $crit3 $res3 "Apta para modelagem 3D, plantas industriais complexas e renderizacao."
 
     # Perfil 4: Dev, Bancos de Dados e Compactacao
     $crit4 = @(); $res4 = @()
-    if ($IsHddSlow -or $diskRes.SmallFilesPerSec -lt 120) { $crit4 += "I/O aleatorio/arquivos pequenos muito lento ($($diskRes.RandReadIOPS) IOPS, $($diskRes.SmallFilesPerSec) arqs/s): builds, git e bancos vao sofrer" }
+    if ($IsHddSlow -or $diskRes.SmallFilesPerSec -lt 120) { $crit4 += "I/O aleatorio e taxa de arquivos pequenos reduzidos ($($diskRes.RandReadIOPS) IOPS, $($diskRes.SmallFilesPerSec) arqs/s): builds, Git e bancos sofrerao alta latencia" }
     elseif ($diskRes.RandReadIOPS -lt 4500 -or $diskRes.SmallFilesPerSec -lt 250) { $res4 += "I/O aleatorio ou rajada de arquivos pequenos moderado ($($diskRes.RandReadIOPS) IOPS, $($diskRes.SmallFilesPerSec) arqs/s)" }
-    if ($RamTotalGB -lt 7.5) { $crit4 += "RAM de $RamTotalGB GB nao comporta IDE + Docker/VM + Banco confortavelmente" }
-    elseif ($RamTotalGB -lt 15.0) { $res4 += "RAM de $RamTotalGB GB atende codigo e SQLite, mas aperta com VMs/Docker" }
+    if ($RamTotalGB -lt 7.5) { $crit4 += "RAM de $RamTotalGB GB insuficiente para execucao simultanea de IDE, containers/VMs e SGBD" }
+    elseif ($RamTotalGB -lt 15.0) { $res4 += "RAM de $RamTotalGB GB atende desenvolvimento e SQLite, com margem reduzida para multiplas VMs/Docker" }
     if ($cpuMulti.Score -lt 2200) { $res4 += "CPU Multi-Core ($($cpuMulti.Score)) modesta para compilacoes paralelas" }
-    $p4 = Avaliar-Perfil "Dev, Bancos e Compactacao (VS Code, SQLite, ZIP)" $crit4 $res4 "Otima agilidade para compilacao, bancos de dados, logs e milhares de arquivos."
+    $p4 = Avaliar-Perfil "Dev, Bancos e Compactacao (VS Code, SQLite, ZIP)" $crit4 $res4 "Alta responsividade para compilacao, consultas SQL, analise de logs e operacoes em lote."
 
     $Perfis = @($p1, $p2, $p3, $p4)
 
-    # Gera texto claro de "Para qual uso corporativo fica boa", "O que VAI aguentar", "O que NAO VAI aguentar" e Recomendacoes TI
+    # Gera sintese formal de adequacao por vertical, capacidades homologadas e restricoes tecnicas
     $usosAprovados = @($UsosCorporativos | Where-Object { $_.Nota -ge 75 } | ForEach-Object { "$($_.Nome) ($($_.Nota)/100)" })
     $usosRessalvas = @($UsosCorporativos | Where-Object { $_.Nota -ge 60 -and $_.Nota -lt 75 } | ForEach-Object { "$($_.Nome) ($($_.Nota)/100)" })
     $ResumoUsoCorporativo = if ($usosAprovados.Count -ge 5) {
-        "Estacao $TipoEstacao altamente recomendada para uso corporativo completo e cargas exigentes ($($usosAprovados -join '; ')). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)."
+        "Estacao $TipoEstacao homologada para operacao corporativa integral e cargas de alta exigencia ($($usosAprovados -join '; ')). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)."
     } elseif ($usosAprovados.Count -ge 2) {
-        "Estacao $TipoEstacao muito bem indicada para: $($usosAprovados -join ', '). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)." + $(if ($usosRessalvas.Count -gt 0) { " Opera com ressalvas em: $($usosRessalvas -join ', ')." } else { "" })
+        "Estacao $TipoEstacao homologada para as verticais: $($usosAprovados -join ', '). Nota Corporativa $ScoreCorporativo/100 ($ClasseNota)." + $(if ($usosRessalvas.Count -gt 0) { " Opera com ressalvas tecnicas em: $($usosRessalvas -join ', ')." } else { "" })
     } elseif ($UseScoreAdmin -ge 65) {
-        "Estacao $TipoEstacao indicada principalmente para trabalho de escritorio, sistemas web e rotinas administrativas ($UseScoreAdmin/100), com limitacoes em cargas pesadas."
+        "Estacao $TipoEstacao homologada prioritariamente para rotinas administrativas, sistemas web e pacote Office ($UseScoreAdmin/100), com restricoes em processamento pesado."
     } else {
-        "Estacao $TipoEstacao com desempenho abaixo do padrao corporativo recomendado ($ScoreCorporativo/100) — requer ajustes/upgrade antes de ir para producao."
+        "Estacao $TipoEstacao com indice abaixo do padrao corporativo minimo ($ScoreCorporativo/100) — requer adequacao de hardware antes da entrada em producao."
     }
 
     $ListaVaiAguentar = New-Object System.Collections.Generic.List[string]
@@ -6543,150 +6546,150 @@ if (-not $SomenteAuditoria) {
     $ListaRecomendacoesTI = New-Object System.Collections.Generic.List[string]
 
     if ($corpMtRes.FluidityScore -ge 75 -and $RamTotalGB -ge 15.0) {
-        $ListaVaiAguentar.Add("Trabalho corporativo intenso com 25 a 35+ abas abertas, sistemas ERP/CRM em nuvem, Teams/Meet em Full HD e planilhas abertas simultaneamente sem engasgar (Fluidez $($corpMtRes.FluidityScore)/100, $RamTotalGB GB RAM).")
+        $ListaVaiAguentar.Add("Operacao corporativa multitarefa (25 a 35+ abas simultaneas, sistemas ERP/CRM web, videoconferencia Full HD e planilhas) sem latencia perceptivel (Fluidez $($corpMtRes.FluidityScore)/100, $RamTotalGB GB RAM).")
     } elseif ($UseScoreAdmin -ge 65) {
-        $ListaVaiAguentar.Add("Rotina de escritorio (Pacote Office, navegacao com ~15 abas, e-mail, ERP web e videochamadas) com boa resposta.")
+        $ListaVaiAguentar.Add("Rotina administrativa padrao (Pacote Office, ate 15 abas simultaneas, ERP web e videoconferencia) com responsividade estavel.")
     }
     if ($p1.Status -eq "APROVADA") {
-        $ListaVaiAguentar.Add("Planilhas financeiras gigantes (250 mil+ linhas, VLOOKUP/SUMIFS) e bases Power BI / CSV de 2 milhoes de linhas sem travamentos (CPU Single $($cpuSingle.Score) pts).")
+        $ListaVaiAguentar.Add("Planilhas financeiras complexas (250 mil+ linhas, VLOOKUP/SUMIFS) e bases Power BI / CSV de 2 milhoes de registros com baixa latencia (CPU Single $($cpuSingle.Score) pts).")
     }
     if ($p4.Status -eq "APROVADA") {
-        $ListaVaiAguentar.Add("Desenvolvimento de software, Git, pacotes com milhares de arquivos pequenos ($($diskRes.SmallFilesPerSec) arqs/s) e consultas SQL pesadas ($($diskRes.MixedDbIOPS) IOPS mistos em $DiskSummaryType).")
+        $ListaVaiAguentar.Add("Desenvolvimento de software, Git, repositorios com milhares de arquivos ($($diskRes.SmallFilesPerSec) arqs/s) e consultas SQL intensivas ($($diskRes.MixedDbIOPS) IOPS mistos em $DiskSummaryType).")
     }
     if ($p2.Status -eq "APROVADA") {
-        $ListaVaiAguentar.Add("Edicao de imagens de alta resolucao (96 MP), PDFs pesados e edicao de video 4K com agilidade (Leitura $($diskRes.SeqReadMBs) MB/s, CPU Multi $($cpuMulti.Score) pts).")
+        $ListaVaiAguentar.Add("Manipulacao de imagens em alta resolucao (96 MP), PDFs densos e edicao de video 4K com taxa de leitura de $($diskRes.SeqReadMBs) MB/s e CPU Multi $($cpuMulti.Score) pts.")
     } elseif ($HasDedicatedGpu -eq $false -and $cpuMulti.Score -ge 4500 -and $RamTotalGB -ge 15.0 -and -not $IsHddSlow) {
-        $ListaVaiAguentar.Add("Edicao moderada de fotos no Photoshop, arte vetorial e cortes simples de video (limitado apenas em efeitos 3D/GPU acelerados).")
+        $ListaVaiAguentar.Add("Edicao moderada de imagens, ilustracao vetorial e cortes lineares de video (com restricao em aceleracao 3D/GPU dedicada).")
     }
     if ($p3.Status -eq "APROVADA") {
-        $ListaVaiAguentar.Add("Projetos 3D, AutoCAD, Revit e Blender complexos com boa fluidez de GPU ($PrimaryGpuName).")
+        $ListaVaiAguentar.Add("Modelagem 3D, AutoCAD, Revit e Blender complexos com aceleracao grafica adequada ($PrimaryGpuName).")
     }
     if ($stressSum.AvgLoadPct -ge 85 -and $stressSum.ThermalStabilityPct -ge 82) {
-        $ListaVaiAguentar.Add("Longas jornadas sob estresse continuo sem desligar ou perder desempenho severo (Teto sustentavel medio de $($stressSum.AvgLoadPct)% e estabilidade termica de $($stressSum.ThermalStabilityPct)%).")
+        $ListaVaiAguentar.Add("Regime prolongado de carga sustentada mantendo teto medio de $($stressSum.AvgLoadPct)% e estabilidade termica de $($stressSum.ThermalStabilityPct)%.")
     }
 } else {
     $ResumoUsoCorporativo = "Auditoria preventiva (Modo Raio-X) concluida em $TotalDurSec s. Windows 7d: $($WinHealth.Status) | SSD SMART: $($StorageBat.DiskHealthStatus) | Rede: $($Compliance.NetLinkSummary) | RAM: $($Compliance.RamChannelStatus)."
-    if ($WinHealth.Status -eq "ESTAVEL") { $ListaVaiAguentar.Add("Sistema estavel nos logs do Windows dos ultimos 7 dias (zero desligamentos inesperados, BSODs ou erros WHEA).") }
-    if ($StorageBat.DiskHealthStatus -eq "SAUDAVEL") { $ListaVaiAguentar.Add("Armazenamento com status saudavel ($DiskSummaryType | SMART erros: $($StorageBat.DiskSmartErrors)).") }
-    if ($Compliance.AvProtected -and $Compliance.TpmOk -and $Compliance.SecureBootOk) { $ListaVaiAguentar.Add("Conformidade base OK: TPM, Secure Boot e Antivirus/EDR ativos ($($Compliance.AvSummary)).") }
-    if (-not $Compliance.NetSlowAlert -and $Compliance.NetAdapters.Count -gt 0) { $ListaVaiAguentar.Add("Conexao de rede em alta velocidade ($($Compliance.NetLinkSummary)).") }
-    if ($ListaVaiAguentar.Count -eq 0) { $ListaVaiAguentar.Add("Coleta preventiva de inventario, hardware e conformidade concluida com sucesso.") }
+    if ($WinHealth.Status -eq "ESTAVEL") { $ListaVaiAguentar.Add("Estabilidade de sistema operacional validada nos registros dos ultimos 7 dias (ausencia de desligamentos inesperados, BSODs ou erros WHEA).") }
+    if ($StorageBat.DiskHealthStatus -eq "SAUDAVEL") { $ListaVaiAguentar.Add("Subsistema de armazenamento com saude nominal ($DiskSummaryType | Erros SMART: $($StorageBat.DiskSmartErrors)).") }
+    if ($Compliance.AvProtected -and $Compliance.TpmOk -and $Compliance.SecureBootOk) { $ListaVaiAguentar.Add("Conformidade de seguranca em dia: TPM, Secure Boot e Antivirus/EDR ativos ($($Compliance.AvSummary)).") }
+    if (-not $Compliance.NetSlowAlert -and $Compliance.NetAdapters.Count -gt 0) { $ListaVaiAguentar.Add("Interface de rede operando em alta largura de banda ($($Compliance.NetLinkSummary)).") }
+    if ($ListaVaiAguentar.Count -eq 0) { $ListaVaiAguentar.Add("Coleta preventiva de inventario, telemetria de hardware e conformidade concluida com exito.") }
 }
 
     # Alertas gerais de Benchmarks + Hardware + Windows 7d + WHEA + SSD/Bateria + Conformidade (valem para TODOS os modos)
 if (-not $SomenteAuditoria) {
-    # O que NAO VAI AGUENTAR / Limitacoes de Benchmark/Hardware
+    # Limitacoes Tecnicas e Restricoes de Benchmark/Hardware
     if ($IsHddSlow) {
-        $ListaNaoVaiAguentar.Add("Abertura rapida do sistema, planilhas pesadas, builds ou projetos com muitos arquivos pequenos: o disco atual ($DiskSummaryType, $($diskRes.RandReadIOPS) IOPS / $($diskRes.SeqReadMBs) MB/s) cria fila e congelamentos.")
-        $ListaRecomendacoesTI.Add("Substituir o disco por SSD NVMe ou SSD SATA de boa qualidade (maior ganho imediato de agilidade).")
+        $ListaNaoVaiAguentar.Add("Inicializacao rapida, planilhas densas e operacoes em lote com arquivos pequenos: o dispositivo de armazenamento atual ($DiskSummaryType, $($diskRes.RandReadIOPS) IOPS / $($diskRes.SeqReadMBs) MB/s) gera fila elevada de I/O.")
+        $ListaRecomendacoesTI.Add("Substituir a unidade de armazenamento por SSD NVMe ou SSD SATA para eliminacao imediata do gargalo de I/O.")
     }
     if ($RamTotalGB -lt 7.5) {
-        $ListaNaoVaiAguentar.Add("Navegador com muitas abas (15+), Power BI, Excel pesado, Docker/VMs ou Photoshop: com apenas $RamTotalGB GB de RAM o Windows começa a jogar memoria para o disco e trava.")
-        $ListaRecomendacoesTI.Add("Expandir memoria RAM para no minimo 16 GB (ou 32 GB para Design/Dev/BI).")
+        $ListaNaoVaiAguentar.Add("Multitarefa intensa (15+ abas, Power BI, Excel extenso, Docker/VMs ou Photoshop): com $RamTotalGB GB de RAM ocorre pressao de paginacao em disco e degradacao acentuada.")
+        $ListaRecomendacoesTI.Add("Expandir memoria RAM para no minimo 16 GB (ou 32 GB para perfis de Design, Desenvolvimento ou BI).")
     } elseif ($RamTotalGB -lt 15.0) {
-        $ListaNaoVaiAguentar.Add("Uso simultaneo extremo de 30+ abas + Docker/VM + Photoshop/Premiere 4K: $RamTotalGB GB de RAM chegam perto do limite nesses cenarios.")
-        $ListaRecomendacoesTI.Add("Considerar upgrade para 16 GB ou 32 GB se a maquina for para Engenharia, Design ou Dev.")
+        $ListaNaoVaiAguentar.Add("Cargas simultaneas extremas (30+ abas + Docker/VM + edicao 4K): $RamTotalGB GB de RAM operam proximos ao limite de saturacao nesses cenarios.")
+        $ListaRecomendacoesTI.Add("Avaliar expansao para 16 GB ou 32 GB caso a estacao seja destinada a Engenharia, Design ou Desenvolvimento.")
     }
     if (-not $HasDedicatedGpu) {
-        $ListaNaoVaiAguentar.Add("Modelagem 3D pesada (Revit, Blender, 3ds Max, render GPU) e edicao de video 4K cheia de efeitos/LUTs em tempo real: depende de grafico integrado ($PrimaryGpuName) e memoria compartilhada.")
+        $ListaNaoVaiAguentar.Add("Modelagem 3D complexa (Revit, Blender, renderizacao por GPU) e timeline 4K com multiplos efeitos em tempo real: limitacao inerente ao grafico integrado ($PrimaryGpuName) com memoria compartilhada.")
         if ($TipoEstacao -eq "Desktop") {
-            $ListaRecomendacoesTI.Add("Se for para 3D/CAD ou Video 4K, instalar placa de video dedicada (ex.: RTX/GTX/Radeon Pro >= 6 GB VRAM).")
+            $ListaRecomendacoesTI.Add("Para fluxos 3D/CAD ou Video 4K, instalar aceleradora grafica dedicada (ex.: RTX/GTX/Radeon Pro >= 6 GB VRAM).")
         } else {
-            $ListaRecomendacoesTI.Add("Direcionar este notebook para Corporativo/BI/Dev; para 3D/CAD ou 4K pesado, escolher modelo Workstation com GPU dedicada.")
+            $ListaRecomendacoesTI.Add("Alocar este notebook para operacoes Corporativas, BI ou Desenvolvimento; para 3D/CAD ou 4K, especificar estacao Workstation com GPU dedicada.")
         }
     } elseif ($BestVramGB -gt 0 -and $BestVramGB -lt 3.5) {
-        $ListaNaoVaiAguentar.Add("Cenas 3D muito densas (>1M triangulos com texturas pesadas) e timelines 4K complexas por ter apenas ~$BestVramGB GB de VRAM.")
+        $ListaNaoVaiAguentar.Add("Cenas 3D de alta densidade (>1M triangulos com texturas complexas) e projetos 4K extensos devido a VRAM de ~$BestVramGB GB.")
     }
     if ($furRes.Success -and $furRes.FurScore -lt 380) {
-        $ListaNaoVaiAguentar.Add("Viewport 3D exigente ou shaders OpenGL pesados (pontuacao FurBench $($furRes.FurScore) pts / media $($furRes.AvgFps) FPS).")
+        $ListaNaoVaiAguentar.Add("Viewports 3D exigentes ou shaders OpenGL intensivos (pontuacao FurBench $($furRes.FurScore) pts / media $($furRes.AvgFps) FPS).")
     }
     if ($stressSum.ThermalStabilityPct -lt 78 -or $stressSum.AvgLoadPct -lt 68) {
-        $ListaNaoVaiAguentar.Add("Carga maxima continua por muito tempo sem perda de clock: houve recuo para $($stressSum.AvgLoadPct)% (estabilidade termica $($stressSum.ThermalStabilityPct)%), indicando superaquecimento ou limite de energia.")
-        $ListaRecomendacoesTI.Add("Verificar refrigeracao, limpeza de cooler/pasta termica e testar sempre conectado ao carregador original.")
+        $ListaNaoVaiAguentar.Add("Operacao continua em carga maxima sem reducao de clock: sistema recuou carga media para $($stressSum.AvgLoadPct)% (estabilidade termica $($stressSum.ThermalStabilityPct)%), indicando throttling termico ou restricao energetica.")
+        $ListaRecomendacoesTI.Add("Inspecionar sistema de arrefecimento, limpeza de dissipadores, substituicao de pasta termica e validar uso da fonte original.")
     }
     if ($NaBateria) {
-        $ListaNaoVaiAguentar.Add("Desempenho pleno fora da tomada: este teste rodou na BATERIA ($StatusBateria), onde o Windows reduz frequencia de CPU e GPU.")
-        $ListaRecomendacoesTI.Add("Repetir a homologacao conectado na tomada (AC) para medir o teto real.")
+        $ListaNaoVaiAguentar.Add("Rendimento maximo fora da rede eletrica: ensaio executado em BATERIA ($StatusBateria), condicao em que o gerenciamento de energia restringe CPU e GPU.")
+        $ListaRecomendacoesTI.Add("Repetir o protocolo de homologacao conectado a alimentacao AC para afericao do desempenho nominal maximo.")
     }
     if ($IsPowerSaver) {
-        $ListaNaoVaiAguentar.Add("Maximo rendimento com o plano atual '$PowerPlan' ativo.")
-        $ListaRecomendacoesTI.Add("Manter o plano de energia em Alto Desempenho / Melhor Desempenho na tomada.")
+        $ListaNaoVaiAguentar.Add("Extracao do desempenho nominal com o plano de energia atual '$PowerPlan' ativo.")
+        $ListaRecomendacoesTI.Add("Manter o plano de energia configurado em Alto Desempenho ou Melhor Desempenho durante operacao em AC.")
     }
 }
     if ($WinHealth.WheaErrors -gt 0) {
-        $ListaNaoVaiAguentar.Add("Estabilidade de hardware em risco critico: o Windows registrou $($WinHealth.WheaErrors) erro(s) WHEA (IDs 17/18/19/20/47 — CPU, RAM ou barramento PCIe) nos ultimos 7 dias.")
-        $ListaRecomendacoesTI.Add("CRITICO: Executar diagnostico completo de memoria RAM, atualizar BIOS/firmware e checar fonte/placa-mae.")
+        $ListaNaoVaiAguentar.Add("Confiabilidade de hardware em risco critico: registrados $($WinHealth.WheaErrors) evento(s) WHEA (IDs 17/18/19/20/47 — CPU, memoria ou barramento PCIe) nos ultimos 7 dias.")
+        $ListaRecomendacoesTI.Add("CRITICO: Executar diagnostico completo de memoria RAM, atualizar BIOS/firmware e inspecionar fonte/placa-mae.")
     }
     if ($WinHealth.ThermalShutdowns -gt 0) {
-        $ListaNaoVaiAguentar.Add("Estabilidade termica comprometida: o Windows registrou $($WinHealth.ThermalShutdowns) desligamento(s) por superaquecimento nos ultimos 7 dias (IDs 86/87/125).")
-        $ListaRecomendacoesTI.Add("Abrir urgente para limpeza de dissipador/cooler, troca de pasta termica e checagem de ventilacao.")
+        $ListaNaoVaiAguentar.Add("Estabilidade termica comprometida: registrados $($WinHealth.ThermalShutdowns) desligamento(s) por protecao termica nos ultimos 7 dias (IDs 86/87/125).")
+        $ListaRecomendacoesTI.Add("Intervencao imediata recomendada: higienizacao de coolers/dissipadores, substituicao de pasta termica e verificacao de fluxo de ar.")
     }
     if ($WinHealth.UnexpectedShutdowns -gt 0) {
-        $ListaNaoVaiAguentar.Add("Trabalho continuo confiavel sem checagem previa: o Windows registrou $($WinHealth.UnexpectedShutdowns) desligamento(s) inesperado(s) (Kernel-Power 41 / EventLog 6008) nos ultimos 7 dias.")
-        $ListaRecomendacoesTI.Add("Verificar fonte de alimentacao, tomada/nobreak, memoria RAM e integridade do sistema (sfc /scannow).")
+        $ListaNaoVaiAguentar.Add("Disponibilidade operacional sem auditoria eletrica previa: registrados $($WinHealth.UnexpectedShutdowns) desligamento(s) inesperado(s) (Kernel-Power 41 / EventLog 6008) nos ultimos 7 dias.")
+        $ListaRecomendacoesTI.Add("Inspecionar fonte de alimentacao, alimentacao/nobreak, modulos de memoria e integridade de arquivos do sistema (sfc /scannow).")
     }
     if ($WinHealth.BsodCount -gt 0) {
-        $ListaNaoVaiAguentar.Add("Rotinas criticas sem risco de reinicio: houve $($WinHealth.BsodCount) Tela(s) Azul(is) / BSOD nos ultimos 7 dias (BugCheck 1001 / Minidump).")
-        $ListaRecomendacoesTI.Add("Analisar dumps em C:\Windows\Minidump, atualizar BIOS/drivers e rodar diagnostico de memoria/SSD.")
+        $ListaNaoVaiAguentar.Add("Execucao critica livre de interrupcoes: registradas $($WinHealth.BsodCount) ocorrencia(s) de Tela Azul / BSOD nos ultimos 7 dias (BugCheck 1001 / Minidump).")
+        $ListaRecomendacoesTI.Add("Analisar arquivos de despejo em C:\Windows\Minidump, atualizar drivers/BIOS e testar integridade de RAM e SSD.")
     }
     if ($WinHealth.DiskErrors -gt 0) {
-        $ListaNaoVaiAguentar.Add("Integridade de armazenamento em alerta: o Windows registrou $($WinHealth.DiskErrors) erro(s) de disco/controladora/NTFS (IDs 7/11/51/55/129/153) nos ultimos 7 dias.")
-        $ListaRecomendacoesTI.Add("Verificar cabos SATA/NVMe, dispositivos USB/leitores conectados, saude SMART do SSD e executar chkdsk / backup preventivo.")
+        $ListaNaoVaiAguentar.Add("Integridade de armazenamento em alerta: registrados $($WinHealth.DiskErrors) erro(s) de disco/controladora/NTFS (IDs 7/11/51/55/129/153) nos ultimos 7 dias.")
+        $ListaRecomendacoesTI.Add("Verificar conexoes SATA/NVMe, saude SMART do SSD e executar chkdsk com backup preventivo imediato.")
     }
     if ($WinHealth.GpuTdrCount -gt 0) {
-        $ListaNaoVaiAguentar.Add("Aplicacoes 3D/video continuas sem travamento de tela: houve $($WinHealth.GpuTdrCount) reinicio(s) de driver grafico (Display TDR 4101) nos ultimos 7 dias.")
-        $ListaRecomendacoesTI.Add("Atualizar driver de video para versao WHQL estavel e checar temperatura/alimentacao da GPU.")
+        $ListaNaoVaiAguentar.Add("Estabilidade grafica continua: registradas $($WinHealth.GpuTdrCount) reinicializacao(oes) de driver de video (Display TDR 4101) nos ultimos 7 dias.")
+        $ListaRecomendacoesTI.Add("Atualizar driver de video para versao WHQL estavel e monitorar temperaturas e alimentacao da GPU.")
     }
     if ($WinHealth.AppCrashes -ge 8) {
         $appsTxt = if ($WinHealth.TopCrashingApps.Count -gt 0) { " (" + ($WinHealth.TopCrashingApps -join ", ") + ")" } else { "" }
         $ListaRecomendacoesTI.Add("Investigar falhas recorrentes de aplicativos nos ultimos 7 dias ($($WinHealth.AppCrashes) eventos ID 1000/1002$appsTxt).")
     }
     if ($StorageBat.DiskHealthStatus -eq "CRITICO" -or ($StorageBat.DiskRemainingLifePct -ge 0 -and $StorageBat.DiskRemainingLifePct -lt 30)) {
-        $ListaNaoVaiAguentar.Add("Confiabilidade de armazenamento a medio prazo: disco com status $($StorageBat.DiskHealthStatus) (vida util restante $($StorageBat.DiskRemainingLifePct)% | Erros SMART: $($StorageBat.DiskSmartErrors)).")
-        $ListaRecomendacoesTI.Add("Realizar backup imediato e programar substituicao do SSD/HD antes de perda de dados.")
+        $ListaNaoVaiAguentar.Add("Confiabilidade de armazenamento comprometida: unidade com status $($StorageBat.DiskHealthStatus) (vida util restante $($StorageBat.DiskRemainingLifePct)% | Erros SMART: $($StorageBat.DiskSmartErrors)).")
+        $ListaRecomendacoesTI.Add("Executar backup imediato e programar substituicao preventiva da unidade de armazenamento.")
     } elseif ($StorageBat.DiskRemainingLifePct -ge 0 -and $StorageBat.DiskRemainingLifePct -lt 50) {
-        $ListaRecomendacoesTI.Add("Acompanhar desgaste do SSD ($($StorageBat.DiskRemainingLifePct)% de vida util restante) nas proximas auditorias.")
+        $ListaRecomendacoesTI.Add("Monitorar desgaste progressivo do SSD ($($StorageBat.DiskRemainingLifePct)% de vida util restante) nas proximas auditorias.")
     }
     if ($StorageBat.HasBattery -and $StorageBat.BatteryHealthPct -ge 0 -and $StorageBat.BatteryHealthPct -lt 60.0) {
-        $ListaNaoVaiAguentar.Add("Autonomia prolongada fora da tomada: bateria deste notebook esta com apenas $($StorageBat.BatteryHealthPct)% de saude ($($StorageBat.BatteryCycles) ciclos).")
-        $ListaRecomendacoesTI.Add("Considerar troca preventiva da bateria antes de entregar para trabalho externo/viagens.")
+        $ListaNaoVaiAguentar.Add("Autonomia prolongada em operacao movel: bateria do notebook apresenta apenas $($StorageBat.BatteryHealthPct)% da capacidade de projeto ($($StorageBat.BatteryCycles) ciclos).")
+        $ListaRecomendacoesTI.Add("Programar substituicao preventiva da bateria antes da alocacao em atividades externas.")
     }
     if ($Compliance.RamSingleAlert) {
-        $ListaNaoVaiAguentar.Add("Desempenho grafico integrado e multitarefa reduzidos por operar em $($Compliance.RamChannelStatus).")
-        $ListaRecomendacoesTI.Add("Adicionar segundo pente de RAM identico para ativar Dual-Channel (ganho imediato de largura de banda e FPS integrado).")
+        $ListaNaoVaiAguentar.Add("Largura de banda de memoria e desempenho grafico integrado reduzidos pela operacao em $($Compliance.RamChannelStatus).")
+        $ListaRecomendacoesTI.Add("Instalar segundo modulo de memoria RAM compativel para habilitar topologia Dual-Channel.")
     }
     if ($Compliance.NetSlowAlert) {
-        $ListaNaoVaiAguentar.Add("Transferencia rapida na rede corporativa / backups em servidor: adaptador cabeado negociando abaixo de 1 Gbps ($($Compliance.NetLinkSummary)).")
-        $ListaRecomendacoesTI.Add("Trocar cabo Ethernet (usar Cat5e/Cat6) ou revisar porta do switch / negociacao da placa de rede (negociou em 100 Mbps).")
+        $ListaNaoVaiAguentar.Add("Taxa de transferencia em rede corporativa limitada: interface cabeada negociando abaixo de 1 Gbps ($($Compliance.NetLinkSummary)).")
+        $ListaRecomendacoesTI.Add("Substituir cabeamento Ethernet (Cat5e/Cat6) ou revisar porta de switch e configuracao de negociacao da placa de rede.")
     }
     if (-not $Compliance.AvProtected) {
-        $ListaRecomendacoesTI.Add("ATENCAO SEGURANCA: Nenhum antivirus/EDR ativo confirmado no SecurityCenter2 ($($Compliance.AvSummary)) — validar agente corporativo.")
+        $ListaRecomendacoesTI.Add("ALERTA DE SEGURANCA: Nenhum agente antivirus/EDR ativo detectado via SecurityCenter2 ($($Compliance.AvSummary)).")
     }
     if (-not $Compliance.TpmOk -or -not $Compliance.SecureBootOk) {
-        $ListaRecomendacoesTI.Add("Habilitar TPM 2.0 ($($Compliance.TpmStatus)) e Secure Boot ($($Compliance.SecureBootStatus)) na BIOS para conformidade Windows 11/BitLocker.")
+        $ListaRecomendacoesTI.Add("Habilitar TPM 2.0 ($($Compliance.TpmStatus)) e Secure Boot ($($Compliance.SecureBootStatus)) no firmware UEFI/BIOS para conformidade Windows 11/BitLocker.")
     }
     if ($Compliance.StartupCount -ge 12) {
-        $ListaRecomendacoesTI.Add("Otimizar inicializacao do Windows: $($Compliance.StartupCount) aplicativos configurados no Startup podem deixar o boot lento.")
+        $ListaRecomendacoesTI.Add("Otimizar tempo de inicializacao do Windows: $($Compliance.StartupCount) aplicativos configurados no Startup.")
     }
     if ($ThermalSummary.AnySensorAvailable) {
         if ($ThermalSummary.PeakOverallC -ge 87.0) {
-            $ListaNaoVaiAguentar.Add("Uso pesado prolongado sem risco de estrangulamento termico: bateu pico de $($ThermalSummary.PeakOverallC) C em $($ThermalSummary.PeakComponent) (fase '$($ThermalSummary.PeakPhase)').")
-            $ListaRecomendacoesTI.Add("Executar limpeza fisica de coolers/dissipadores, revisar fluxo de ar e trocar pasta termica.")
+            $ListaNaoVaiAguentar.Add("Carga sustentada prolongada sem risco de estrangulamento termico: pico termico registrado de $($ThermalSummary.PeakOverallC) C em $($ThermalSummary.PeakComponent) (fase '$($ThermalSummary.PeakPhase)').")
+            $ListaRecomendacoesTI.Add("Realizar manutencao preventiva no sistema de arrefecimento e substituicao de composto termico.")
         } elseif ($ThermalSummary.PeakOverallC -ge 75.0) {
-            $ListaRecomendacoesTI.Add("Temperatura atingiu $($ThermalSummary.PeakOverallC) C em $($ThermalSummary.PeakComponent) — acompanhar no Dashboard e garantir ventilacao adequada na mesa/rack.")
+            $ListaRecomendacoesTI.Add("Pico termico de $($ThermalSummary.PeakOverallC) C registrado em $($ThermalSummary.PeakComponent) — acompanhar evolucao no Dashboard e assegurar ventilacao adequada.")
         }
     } elseif (-not $IsAdmin) {
-        $ListaRecomendacoesTI.Add("Sensores de temperatura de CPU/NVMe nao puderam ser lidos sem privilegio Administrador; clique em 'Elevar p/ Admin' no Launcher (e instale PawnIO se necessario) para registrar o pico exato em graus C.")
+        $ListaRecomendacoesTI.Add("Sensores termicos de CPU/NVMe restritos sem privilegio Administrador; utilize 'Elevar p/ Admin' (e driver PawnIO se necessario) para registro termico integral em graus C.")
     }
     if ($ListaNaoVaiAguentar.Count -eq 0) {
-        $ListaNaoVaiAguentar.Add("Nenhuma limitacao critica encontrada nos criterios avaliados.")
+        $ListaNaoVaiAguentar.Add("Nenhuma limitacao tecnica critica identificada nos criterios avaliados.")
     }
     if ($ListaRecomendacoesTI.Count -eq 0) {
-        $ListaRecomendacoesTI.Add("Equipamento equilibrado e em conformidade corporativa para uso imediato.")
+        $ListaRecomendacoesTI.Add("Equipamento equilibrado e em conformidade tecnica para operacao corporativa imediata.")
     }
 
     if (-not $SomenteAuditoria) {
-        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v3.1 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v4.0 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
         Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
             $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
         foreach ($pf in $Perfis) {
@@ -6695,7 +6698,7 @@ if (-not $SomenteAuditoria) {
             Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
         }
     } else {
-        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v3.1 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v4.0 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
         Write-Host ("  Win7d: {0} | SSD: {1} | Rede: {2} | Duracao: {3}s" -f $WinHealth.Status, $StorageBat.DiskHealthStatus, $Compliance.NetLinkSummary, $TotalDurSec) -ForegroundColor Cyan
     }
 
@@ -7255,8 +7258,8 @@ if (-not $SomenteAuditoria) {
   </div>
 
   <div class="card">
-    <h2>Para Qual Uso Corporativo Esta Maquina Fica Boa? (Notas 0 a 100)</h2>
-    <p style="margin:0 0 6px 0;font-size:14px;color:#F1F5F9;line-height:1.55;background:#0B111B;padding:12px 14px;border-radius:8px;border:1px solid #1E293B;">
+    <h2>Classificacao de Adequacao por Perfil Operacional (0 a 100)</h2>
+    <p style="margin:0 0 6px 0;font-size:13.5px;color:#F2F1EE;line-height:1.55;background:#060607;padding:12px 14px;border:1px solid rgba(242,241,238,0.16);">
       $([System.Net.WebUtility]::HtmlEncode($ResumoUsoCorporativo))
     </p>
     <div class="uso-grid">
@@ -7287,9 +7290,9 @@ if (-not $SomenteAuditoria) {
   </div>
 
   <div class="card">
-    <h2>Veredito Tecnico por Area da Empresa ("Aguenta o tranco?")</h2>
+    <h2>Parecer Tecnico por Vertical Operacional</h2>
     <table>
-      <thead><tr><th>Area de Trabalho</th><th>Veredito</th><th>Analise Tecnica e Gargalos</th></tr></thead>
+      <thead><tr><th>Vertical / Area</th><th>Parecer</th><th>Analise Tecnica e Gargalos</th></tr></thead>
       <tbody>$perfisHtml</tbody>
     </table>
   </div>
@@ -7307,10 +7310,10 @@ if (-not $SomenteAuditoria) {
     <div class="legend" style="margin-top:14px;">
       <span class="dot" style="background:#38BDF8;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
       <span class="dot" style="background:#C084FC;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
-      <span class="dot" style="background:#EF4444;"></span><strong>Engasgo / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
+      <span class="dot" style="background:#EF4444;"></span><strong>Latencia / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
     </div>
     $svgChart2
-    <h3 style="font-size:13px;color:#94A3B8;margin:14px 0 4px 0;">Log de Decisoes do Controlador Adaptativo</h3>
+    <h3 style="font-size:12px;color:#9B9A9A;margin:14px 0 4px 0;font-family:Consolas,monospace;text-transform:uppercase;">Registro de Decisoes do Controlador Adaptativo</h3>
     <ul class="log-list">$eventsHtml</ul>
   </div>
 
@@ -7325,10 +7328,10 @@ if (-not $SomenteAuditoria) {
         <tr><td><strong>Filtro Imagem 4K</strong></td><td><strong>$($imgRes.MegaPixelsPerSec) MP/s</strong></td><td>Gaussian Blur 5x5 + Sobel em $($imgRes.Width)x$($imgRes.Height) ($($imgRes.ElapsedSeconds) s)</td><td>-</td></tr>
         <tr><td><strong>Criptografia &amp; GZip ($($cryRes.DataMB) MB)</strong></td><td><strong>AES $($cryRes.AesMBs) MB/s</strong></td><td>SHA-256: $($cryRes.Sha256MBs) MB/s | GZip: $($cryRes.GzipMBs) MB/s</td><td>-</td></tr>
         <tr><td><strong>ERP Sort + Regex</strong></td><td><strong>$($erpRes.Score) pts</strong></td><td>$($erpRes.ItemCount) registros ordenados/filtrados em $($erpRes.ElapsedSeconds) s</td><td>-</td></tr>
-        <tr><td><strong>GPU FurBench OpenGL</strong></td><td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td><td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td><td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#FB923C;"></div></div></td></tr>
+        <tr><td><strong>GPU FurBench OpenGL</strong></td><td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td><td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td><td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#F96E46;"></div></div></td></tr>
         <tr><td><strong>GPU FurMark 2 Oficial</strong></td><td><strong>$(if ($officialFurRes.Executed) { "$($officialFurRes.Score) pts ($($officialFurRes.AvgFps) FPS)" } else { "Pulada/Ausente" })</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))</td><td>-</td></tr>
         <tr><td><strong>GPU 3D DirectX (WPF)</strong></td><td><strong>$($gpu3dRes.MaxFluidTriangles) tris fluidos</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($gpu3dSummaryTxt))</td><td>-</td></tr>
-        <tr><td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td><td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td><td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td><td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#C084FC;"></div></div></td></tr>
+        <tr><td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td><td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td><td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td><td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#9B7BFF;"></div></div></td></tr>
         <tr><td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td><td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td><td>Modo: $cacheMode</td><td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#22C55E;"></div></div></td></tr>
         <tr><td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td><td><strong>QD8 R $($diskRes.RandReadQd8IOPS) / W $($diskRes.RandWriteQd8IOPS) IOPS</strong></td><td>QD1 R $($diskRes.RandReadIOPS) / W $($diskRes.RandWriteIOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS</td></tr>
         <tr><td><strong>Rajada Arquivos Pequenos</strong></td><td><strong>$($diskRes.SmallFilesPerSec) arqs/s</strong></td><td>$($diskRes.SmallFilesCount) arquivos em $($diskRes.SmallFilesSeconds) s</td></tr>
@@ -7339,17 +7342,17 @@ if (-not $SomenteAuditoria) {
   $kitHtml
 
   <div class="card">
-    <h2>Otimizacao Aplicada Antes do Teste (Limpeza Segura Multi-Usuario + Energia)</h2>
-    <p style="margin:0 0 10px 0;font-size:13.5px;color:#CBD5E1;">
+    <h2>Otimizacao Aplicada Antes do Ensaio (Higienizacao Multi-Usuario + Energia)</h2>
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#F2F1EE;">
       <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
-      <strong>Limpeza Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) em <strong>$($CleanupSummary.ProfilesCleaned)/$($CleanupSummary.ProfilesScanned) perfis</strong> | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
+      <strong>Higienizacao Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) em <strong>$($CleanupSummary.ProfilesCleaned)/$($CleanupSummary.ProfilesScanned) perfis</strong> | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
     </p>
     $cleanupDeniedBanner
     <table>
       <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
       <tbody>$cleanupRowsHtml</tbody>
     </table>
-    <h3 style="font-size:13px;color:#94A3B8;margin:16px 0 8px 0;text-transform:uppercase;letter-spacing:.4px;">Perfis de Usuario Analisados (C:\Users\*)</h3>
+    <h3 style="font-size:12px;color:#9B9A9A;margin:16px 0 8px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Perfis de Usuario Analisados (C:\Users\*)</h3>
     <table>
       <thead><tr><th>Usuario</th><th>Tipo / Acesso</th><th>Observacao</th><th>Removidos</th><th>Liberado</th><th>Em Uso</th></tr></thead>
       <tbody>$cleanupUsersHtml</tbody>
@@ -7359,66 +7362,99 @@ if (-not $SomenteAuditoria) {
     } else {
         $benchTopBannerAndUsoHtml = @"
   <div class="alert-ok">
-    <strong>Modo Raio-X Preventivo (Auditoria 5s):</strong> Coleta rapida de saude Windows (7 dias + WHEA), SMART SSD, Bateria, Temperatura, Conformidade e Rede sem estresse nem limpeza de arquivos (Concluido em $TotalDurSec s).
+    <strong>Auditoria Preventiva (Modo Raio-X):</strong> Coleta rapida de estabilidade Windows (7 dias + WHEA), saude SMART SSD, Bateria, Temperatura, Conformidade TI e Rede sem estresse termico nem higienizacao (Concluido em $TotalDurSec s).
+  </div>
+"@
+        $benchMidAndBottomHtml = @"
+  <div class="card">
+    <h2>04 / Protocolo de Ensaios de Desempenho</h2>
+    <p style="margin:0;color:#9B9A9A;font-size:13.5px;">Esta auditoria foi executada no protocolo <strong>Diagnostico Rapido (Raio-X)</strong>. Ensaios de estresse em CPU, GPU, RAM, disco e higienizacao nao sao aplicados neste modo preventivo.</p>
   </div>
 "@
     }
+
+    $ssdHealthSub = if ($StorageBat.DiskRemainingLifePct -ge 0) { "Vida util restante: $($StorageBat.DiskRemainingLifePct)% | Erros SMART: $($StorageBat.DiskSmartErrors)" } else { "Vida util SMART: N/D (privilegio Admin requerido) | Erros SMART: $($StorageBat.DiskSmartErrors)" }
+    $batCardTitle = if ($StorageBat.HasBattery) { "$($StorageBat.BatteryStatus)$(if ($StorageBat.BatteryHealthPct -ge 0) { " ($(Fmt-Inv $StorageBat.BatteryHealthPct 1)%)" })" } else { "ALIMENTACAO AC DIRETA" }
+    $batCardSub   = if ($StorageBat.HasBattery) { "Capacidade: $($StorageBat.BatteryFullMwh) / $($StorageBat.BatteryDesignMwh) mWh | Ciclos: $(if($StorageBat.BatteryCycles -ge 0){$StorageBat.BatteryCycles}else{'N/D'}) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))" } else { "Estacao fixa sem modulo de bateria | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))" }
+    $cpuThermSub  = if ($ThermalSummary.PeakCpuC -ge 15) { "Pico termico registrado: $(Fmt-Inv $ThermalSummary.PeakCpuC 1) &deg;C | Media: $(Fmt-Inv $ThermalSummary.AvgCpuC 1) &deg;C" } else { "Leitura termica detalhada requer privilegio Admin + PawnIO" }
 
     $htmlContent = @"
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v3.1 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
+<title>FURYBENCH PRO v4.0 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #070A0F; color: #E2E8F0; margin: 0; padding: 24px; }
-  .wrap { max-width: 1160px; margin: 0 auto; }
-  .header { background: linear-gradient(135deg, #090D16 0%, #111C33 55%, #0C2338 100%); border: 1px solid #1E293B; color: #F8FAFC; padding: 22px 26px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
-  .header h1 { margin: 0 0 8px 0; font-size: 24px; letter-spacing: .3px; }
-  .header .sub { color: #94A3B8; font-size: 13px; line-height: 1.55; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(15,23,42,0.75); }
-  .btn-top { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #172554; color: #93C5FD; border: 1px solid #3B82F6; text-decoration: none; vertical-align: middle; cursor: pointer; margin-right: 6px; }
-  .btn-print { background: #14532D; color: #86EFAC; border-color: #22C55E; }
-  .kpi-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .score-box { text-align: center; background: #0B111B; border: 1px solid #1E293B; padding: 12px 16px; border-radius: 12px; min-width: 120px; }
-  .score-num { font-size: 28px; font-weight: 800; line-height: 1.05; color: #F8FAFC; }
-  .score-lbl { font-size: 10.5px; color: #94A3B8; margin-top: 6px; letter-spacing: .5px; text-transform: uppercase; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
-  .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; margin-top: 12px; }
-  .uso-item { background: #0B111B; border: 1px solid #1E293B; border-radius: 10px; padding: 12px 14px; }
-  .card { background: #0F1520; border: 1px solid #1E293B; border-radius: 12px; padding: 18px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); margin-bottom: 18px; }
-  .card h2 { margin: 0 0 12px 0; font-size: 16px; color: #F1F5F9; border-bottom: 1px solid #1E293B; padding-bottom: 9px; letter-spacing: .2px; }
-  .card-good { background: #0C1612; border: 1px solid #166534; }
-  .card-bad  { background: #190E11; border: 1px solid #991B1B; }
-  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #E2E8F0; line-height: 1.65; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 20px 24px 40px 24px; }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  .mono { font-family: 'Consolas', 'Cascadia Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: .09em; }
+  .slide-nav-bar { position: sticky; top: 0; z-index: 50; background: rgba(10,11,13,0.95); backdrop-filter: blur(8px); border: 1px solid rgba(242,241,238,0.16); padding: 10px 14px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+  .nav-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .tab-btn { background: #121316; color: #9B9A9A; border: 1px solid rgba(242,241,238,0.18); border-radius: 0; padding: 7px 11px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; cursor: pointer; }
+  .tab-btn:hover { border-color: #FFFFFF; color: #FFFFFF; }
+  .tab-btn.active { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
+  .search-box { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 260px; max-width: 440px; }
+  .search-box input { flex: 1; background: #060607; color: #FFFFFF; border: 1px solid rgba(242,241,238,0.22); border-radius: 0; padding: 7px 10px; font-size: 12px; outline: none; }
+  .search-box input:focus { border-color: #74AAFF; }
+  .search-status { font-family: 'Consolas', monospace; font-size: 10.5px; color: #74AAFF; margin: 0 0 12px 0; display: none; padding: 6px 10px; background: #060607; border: 1px solid #2D81FF; }
+  .header { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; color: #F2F1EE; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
+  .header h1 { margin: 0 0 8px 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #FFFFFF; }
+  .header .sub { color: #9B9A9A; font-size: 12.5px; line-height: 1.55; }
+  .pill { display: inline-block; padding: 3px 9px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(242,241,238,0.22); background: #060607; }
+  .btn-top { display: inline-block; padding: 4px 11px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; background: #121316; color: #F2F1EE; border: 1px solid rgba(242,241,238,0.4); text-decoration: none; vertical-align: middle; cursor: pointer; margin-right: 6px; }
+  .btn-top:hover { border-color: #FFFFFF; }
+  .btn-print { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
+  .kpi-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .score-box { text-align: center; background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px 16px; min-width: 118px; }
+  .score-num { font-size: 27px; font-weight: 700; line-height: 1.05; color: #FFFFFF; }
+  .score-lbl { font-family: 'Consolas', monospace; font-size: 10px; color: #9B9A9A; margin-top: 6px; letter-spacing: .08em; text-transform: uppercase; }
+  .slide-panel { display: none; }
+  .slide-panel.active { display: block; }
+  .all-mode .slide-panel { display: block; margin-bottom: 24px; }
+  .slide-hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(242,241,238,0.18); padding-bottom: 8px; margin-bottom: 16px; font-family: 'Consolas', monospace; font-size: 11.5px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .12em; }
+  .slide-hdr strong { color: #FFFFFF; }
+  .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1px; background: rgba(242,241,238,0.16); border: 1px solid rgba(242,241,238,0.16); margin-bottom: 16px; }
+  .health-card { background: #101014; padding: 18px 20px; }
+  .idx-badge { display: inline-block; padding: 3px 8px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; color: #0B0B0C; margin-right: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 10px; margin-top: 12px; }
+  .uso-item { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px 14px; }
+  .card { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: #FFFFFF; border-bottom: 1px solid rgba(242,241,238,0.16); padding-bottom: 9px; }
+  .card-good { background: #0C1510; border: 1px solid #166534; }
+  .card-bad  { background: #180E10; border: 1px solid #991B1B; }
+  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #F2F1EE; line-height: 1.65; }
   .verdict-list li { margin-bottom: 6px; }
-  .kv-title { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: .6px; }
-  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #F8FAFC; }
-  .kv-sub { font-size: 12px; color: #94A3B8; line-height: 1.45; }
-  .bar-wrap { background: #1E293B; border-radius: 6px; height: 8px; overflow: hidden; margin-top: 5px; }
-  .bar-fill { height: 100%; background: #38BDF8; border-radius: 6px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: #E2E8F0; }
-  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid #1E293B; vertical-align: top; }
-  th { background: #131B2A; color: #94A3B8; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-  .badge { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 11.5px; display: inline-block; white-space: nowrap; }
-  .alert-warn { background: #1E170B; border: 1px solid #92400E; border-left: 4px solid #F59E0B; color: #FDE68A; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .alert-crit { background: #220C10; border: 1px solid #991B1B; border-left: 4px solid #EF4444; color: #FECACA; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .alert-ok   { background: #0B1B13; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13.5px; }
-  .legend { font-size: 12px; color: #94A3B8; margin: 6px 0 12px 0; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #CBD5E1; line-height: 1.65; max-height: 220px; overflow-y: auto; }
-  .footer { text-align: center; font-size: 12px; color: #64748B; margin-top: 12px; padding-bottom: 8px; }
+  .kv-title { font-family: 'Consolas', monospace; font-size: 10.5px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .09em; }
+  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #FFFFFF; }
+  .kv-sub { font-size: 12px; color: #9B9A9A; line-height: 1.45; }
+  .bar-wrap { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; height: 7px; overflow: hidden; margin-top: 6px; }
+  .bar-fill { height: 100%; background: #2D81FF; border-radius: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; color: #F2F1EE; }
+  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid rgba(242,241,238,0.12); vertical-align: top; }
+  th { background: #060607; color: #9B9A9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; }
+  .badge { padding: 3px 9px; border-radius: 0; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; border: 1px solid rgba(242,241,238,0.2); }
+  .alert-warn { background: #1A1508; border: 1px solid #92400E; border-left: 4px solid #EAB308; color: #FDE68A; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
+  .alert-crit { background: #1F0A0E; border: 1px solid #991B1B; border-left: 4px solid #EF4444; color: #FECACA; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
+  .alert-ok   { background: #0A1811; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
+  .legend { font-size: 12px; color: #9B9A9A; margin: 6px 0 12px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: middle; }
+  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #D4D4D8; line-height: 1.65; max-height: 220px; overflow-y: auto; }
+  .search-hit { outline: 1px solid #74AAFF; background: rgba(45,129,255,0.08) !important; }
+  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11px; color: #6F7075; margin-top: 14px; padding-bottom: 8px; text-transform: uppercase; letter-spacing: .08em; }
   @media print {
     body { background: #FFFFFF !important; color: #0F172A !important; padding: 8px !important; }
     .no-print { display: none !important; }
-    .header { background: #F8FAFC !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; }
-    .card, .score-box, .uso-item { background: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; break-inside: avoid; }
+    .slide-panel { display: block !important; margin-bottom: 14px !important; }
+    .header { background: #F8FAFC !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; }
+    .card, .score-box, .uso-item, .health-card { background: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; break-inside: avoid; }
+    .health-grid { background: #CBD5E1 !important; border: 1px solid #CBD5E1 !important; }
     .card-good { background: #F0FDF4 !important; border-color: #86EFAC !important; }
     .card-bad  { background: #FEF2F2 !important; border-color: #FCA5A5 !important; }
     .alert-ok, .alert-warn, .alert-crit { background: #F8FAFC !important; color: #0F172A !important; border-color: #94A3B8 !important; break-inside: avoid; }
-    .card h2, .kv-val, .score-num, .header h1 { color: #0F172A !important; }
+    .card h2, .kv-val, .score-num, .header h1, .slide-hdr, .slide-hdr strong { color: #0F172A !important; }
     .sub, .kv-title, .kv-sub, .score-lbl, .muted, th { color: #475569 !important; background: #F1F5F9 !important; }
     td, .verdict-list { color: #0F172A !important; }
     svg { background: #F8FAFC !important; border-color: #CBD5E1 !important; }
@@ -7426,21 +7462,40 @@ if (-not $SomenteAuditoria) {
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="reportRoot">
+  <div class="slide-nav-bar no-print">
+    <div class="nav-tabs">
+      <button type="button" class="tab-btn active" data-tab="0" onclick="showSlide(0)">01 Visao Executiva</button>
+      <button type="button" class="tab-btn" data-tab="1" onclick="showSlide(1)">02 Saude Hardware</button>
+      <button type="button" class="tab-btn" data-tab="2" onclick="showSlide(2)">03 Windows 7d &amp; WHEA</button>
+      <button type="button" class="tab-btn" data-tab="3" onclick="showSlide(3)">04 Benchmarks</button>
+      <button type="button" class="tab-btn" data-tab="4" onclick="showSlide(4)">05 Compliance &amp; Boot</button>
+      <button type="button" class="tab-btn" onclick="stepSlide(-1)" title="Slide anterior">&lt;</button>
+      <button type="button" class="tab-btn" onclick="stepSlide(1)" title="Proximo slide">&gt;</button>
+      <button type="button" class="tab-btn" id="btnShowAll" onclick="toggleAllSlides()">Ver Tudo</button>
+    </div>
+    <div class="search-box">
+      <input type="text" id="reportSearch" placeholder="Pesquisar no laudo (ex: WHEA, Bateria, NVMe, BitLocker, CPU)..." oninput="filterReport()">
+      <button type="button" class="tab-btn" onclick="clearReportSearch()">Limpar</button>
+    </div>
+  </div>
+
+  <div id="searchStatus" class="search-status no-print"></div>
+
   <div class="header">
     <div>
       <div style="margin-bottom:8px;">
         <span class="pill" style="color:$stBadgeColor;border-color:$stBadgeColor;">ESTACAO: $([System.Net.WebUtility]::HtmlEncode($TipoEstacao.ToUpper()))</span>
-        <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">MODO: $([System.Net.WebUtility]::HtmlEncode($ModoExecucao.ToUpper()))</span>
+        <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">PROTOCOLO: $([System.Net.WebUtility]::HtmlEncode($ModoExecucao.ToUpper()))</span>
         <span class="pill" style="color:$($WinHealth.StatusColor);border-color:$($WinHealth.StatusColor);">WIN 7D: $($WinHealth.Status)</span>
-        <span class="pill" style="color:#CBD5E1;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
-        <a href="DASHBOARD_FURYBENCH.html" class="btn-top no-print">DASHBOARD GERAL &nearr;</a>
+        <span class="pill" style="color:#F2F1EE;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
+        <a href="DASHBOARD_FURYBENCH.html" class="btn-top no-print">DASHBOARD DA FROTA &nearr;</a>
         <button type="button" class="btn-top btn-print no-print" onclick="window.print()">IMPRIMIR / PDF</button>
       </div>
-      <h1>FURYBENCH PRO v3.1 &mdash; $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <h1>FURYBENCH PRO v4.0 // $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
       <div class="sub">
-        Usuario: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao total: $TotalDurSec s$ativoSubHtml<br>
-        SO: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
+        Operador: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao: $TotalDurSec s$ativoSubHtml<br>
+        Sistema: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
       </div>
     </div>
     <div class="kpi-row">
@@ -7448,61 +7503,188 @@ if (-not $SomenteAuditoria) {
     </div>
   </div>
 
-  $pwrAlertHtml
-  $win7dAlertHtml
-  $thermalAlertHtml
-  $benchTopBannerAndUsoHtml
-
-  <div class="grid-2">
-    <div class="card card-good" style="margin-bottom:0;">
-      <h2 style="color:#4ADE80;border-bottom-color:#14532D;">O QUE ESTA MAQUINA VAI AGUENTAR</h2>
-      <ul class="verdict-list">$vaiHtml</ul>
+  <section class="slide-panel active" data-slide="0">
+    <div class="slide-hdr"><span><strong>01 / VISAO EXECUTIVA E PARECER DE HOMOLOGACAO</strong></span><span>SLIDE 1 / 5</span></div>
+    $pwrAlertHtml
+    $win7dAlertHtml
+    $thermalAlertHtml
+    $benchTopBannerAndUsoHtml
+    <div class="grid-2">
+      <div class="card card-good" style="margin-bottom:0;">
+        <h2 style="color:#4ADE80;border-bottom-color:#14532D;">CAPACIDADES HOMOLOGADAS</h2>
+        <ul class="verdict-list">$vaiHtml</ul>
+      </div>
+      <div class="card card-bad" style="margin-bottom:0;">
+        <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">LIMITACOES TECNICAS E RESTRICOES</h2>
+        <ul class="verdict-list">$naoVaiHtml</ul>
+        <h3 style="font-size:11.5px;color:#74AAFF;margin:14px 0 6px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Recomendacoes Tecnicas de Engenharia</h3>
+        <ul class="verdict-list" style="color:#DBEAFE;">$recHtml</ul>
+      </div>
     </div>
-    <div class="card card-bad" style="margin-bottom:0;">
-      <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">O QUE NAO VAI AGUENTAR / LIMITACOES</h2>
-      <ul class="verdict-list">$naoVaiHtml</ul>
-      <h3 style="font-size:12.5px;color:#93C5FD;margin:14px 0 4px 0;text-transform:uppercase;letter-spacing:.4px;">Recomendacoes Praticas de TI</h3>
-      <ul class="verdict-list" style="color:#BAE6FD;">$recHtml</ul>
+  </section>
+
+  <section class="slide-panel" data-slide="1">
+    <div class="slide-hdr"><span><strong>02 / SAUDE DE HARDWARE (CPU · MEMORIA RAM · DISCO SMART · BATERIA)</strong></span><span>SLIDE 2 / 5</span></div>
+    <div class="health-grid">
+      <div class="health-card">
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#3B82F6;">01</span><span class="kv-title">PROCESSADOR (CPU)</span></div>
+        <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
+        <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Frequencia Max: $CpuMaxMhz MHz<br>$cpuThermSub</div>
+      </div>
+      <div class="health-card">
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#F96E46;">02</span><span class="kv-title">MEMORIA RAM ($([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus)))</span></div>
+        <div class="kv-val">$RamTotalGB GB Total ($RamAvailGB GB disponivel)</div>
+        <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))$(if(-not $SomenteAuditoria){" | Latencia: $($ramRes.LatencyNs) ns"})</div>
+      </div>
+      <div class="health-card">
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#9B7BFF;">03</span><span class="kv-title">ARMAZENAMENTO / SSD SMART ($($StorageBat.DiskHealthStatus))</span></div>
+        <div class="kv-val">$DiskSummaryType — C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
+        <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))<br>$ssdHealthSub</div>
+      </div>
+      <div class="health-card">
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#EAB308;">04</span><span class="kv-title">BATERIA &amp; ALIMENTACAO ENERGETICA</span></div>
+        <div class="kv-val" style="color:$($StorageBat.BatteryColor);">$([System.Net.WebUtility]::HtmlEncode($batCardTitle))</div>
+        <div class="kv-sub">$batCardSub</div>
+      </div>
     </div>
-  </div>
+    $storageBatHtml
+    $thermalHtml
+  </section>
 
-  <div class="grid" style="margin-top:18px;">
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Processador (CPU)</div>
-      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
-      <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Max: $CpuMaxMhz MHz</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Memoria RAM ($([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus)))</div>
-      <div class="kv-val">$RamTotalGB GB ($RamAvailGB GB livre)</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))$(if(-not $SomenteAuditoria){" | Latencia: $($ramRes.LatencyNs) ns"})</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Armazenamento ($DiskSummaryType)</div>
-      <div class="kv-val">C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))</div>
-    </div>
-    <div class="card" style="margin-bottom:0;">
-      <div class="kv-title">Placa de Video (GPU)</div>
-      <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($PrimaryGpuName))</div>
-      <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($GpuList -join " | "))) | DirectX Tier $RenderTier</div>
-    </div>
-  </div>
+  <section class="slide-panel" data-slide="2">
+    <div class="slide-hdr"><span><strong>03 / AUDITORIA DE ESTABILIDADE DO WINDOWS (7 DIAS) &amp; WHEA</strong></span><span>SLIDE 3 / 5</span></div>
+    $win7dHtml
+  </section>
 
-  $storageBatHtml
+  <section class="slide-panel" data-slide="3">
+    <div class="slide-hdr"><span><strong>04 / ENSAIOS DE DESEMPENHO, ESTRESSE E HIGIENIZACAO</strong></span><span>SLIDE 4 / 5</span></div>
+    $benchMidAndBottomHtml
+  </section>
 
-  $complianceHtml
+  <section class="slide-panel" data-slide="4">
+    <div class="slide-hdr"><span><strong>05 / CONFORMIDADE CORPORATIVA, REDE E INICIALIZACAO</strong></span><span>SLIDE 5 / 5</span></div>
+    $complianceHtml
+    $startupHtml
+  </section>
 
-  $thermalHtml
-
-  $win7dHtml
-
-  $startupHtml
-
-  $benchMidAndBottomHtml
-
-  <div class="footer">Gerado pelo FURYBENCH PRO v3.1 ($TipoEstacao / $ModoExecucao) | 100% Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#60A5FA;text-decoration:none;" class="no-print">Abrir Dashboard Geral da Frota</a></div>
+  <div class="footer">Gerado pelo FURYBENCH PRO v4.0 ($TipoEstacao / $ModoExecucao) | Execucao Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#74AAFF;text-decoration:none;" class="no-print">Abrir Painel Consolidado da Frota</a></div>
 </div>
+
+<script>
+var currentSlide = 0;
+var totalSlides = 5;
+var allMode = false;
+
+function showSlide(idx) {
+  if (idx < 0) idx = 0;
+  if (idx >= totalSlides) idx = totalSlides - 1;
+  currentSlide = idx;
+  allMode = false;
+  var root = document.getElementById('reportRoot');
+  if (root) root.classList.remove('all-mode');
+  var btnAll = document.getElementById('btnShowAll');
+  if (btnAll) btnAll.classList.remove('active');
+
+  var panels = document.querySelectorAll('.slide-panel');
+  for (var i = 0; i < panels.length; i++) {
+    var p = panels[i];
+    if (parseInt(p.getAttribute('data-slide'), 10) === idx) p.classList.add('active');
+    else p.classList.remove('active');
+  }
+  var tabs = document.querySelectorAll('.tab-btn[data-tab]');
+  for (var j = 0; j < tabs.length; j++) {
+    var t = tabs[j];
+    if (parseInt(t.getAttribute('data-tab'), 10) === idx) t.classList.add('active');
+    else t.classList.remove('active');
+  }
+}
+
+function stepSlide(delta) {
+  showSlide(currentSlide + delta);
+}
+
+function toggleAllSlides() {
+  allMode = !allMode;
+  var root = document.getElementById('reportRoot');
+  var btnAll = document.getElementById('btnShowAll');
+  if (allMode) {
+    if (root) root.classList.add('all-mode');
+    if (btnAll) btnAll.classList.add('active');
+    var tabs = document.querySelectorAll('.tab-btn[data-tab]');
+    for (var j = 0; j < tabs.length; j++) tabs[j].classList.remove('active');
+  } else {
+    showSlide(currentSlide);
+  }
+}
+
+function clearReportSearch() {
+  var inp = document.getElementById('reportSearch');
+  if (inp) inp.value = '';
+  filterReport();
+}
+
+function filterReport() {
+  var inp = document.getElementById('reportSearch');
+  var stEl = document.getElementById('searchStatus');
+  var q = inp ? inp.value.trim().toLowerCase() : '';
+
+  var cards = document.querySelectorAll('.card, .health-card');
+  for (var c = 0; c < cards.length; c++) cards[c].classList.remove('search-hit');
+  var rows = document.querySelectorAll('tbody tr');
+  for (var r = 0; r < rows.length; r++) rows[r].style.display = '';
+
+  if (!q) {
+    if (stEl) stEl.style.display = 'none';
+    if (allMode) {
+      var root = document.getElementById('reportRoot');
+      if (root) root.classList.add('all-mode');
+    } else {
+      showSlide(currentSlide);
+    }
+    return;
+  }
+
+  var rootEl = document.getElementById('reportRoot');
+  if (rootEl) rootEl.classList.remove('all-mode');
+  var panels = document.querySelectorAll('.slide-panel');
+  var matchedSlides = 0;
+  for (var i = 0; i < panels.length; i++) {
+    var p = panels[i];
+    var txt = (p.textContent || '').toLowerCase();
+    if (txt.indexOf(q) >= 0) {
+      p.classList.add('active');
+      matchedSlides++;
+      var localCards = p.querySelectorAll('.card, .health-card');
+      for (var k = 0; k < localCards.length; k++) {
+        if ((localCards[k].textContent || '').toLowerCase().indexOf(q) >= 0) {
+          localCards[k].classList.add('search-hit');
+        }
+      }
+      var localRows = p.querySelectorAll('tbody tr');
+      for (var lr = 0; lr < localRows.length; lr++) {
+        if ((localRows[lr].textContent || '').toLowerCase().indexOf(q) < 0) {
+          localRows[lr].style.display = 'none';
+        }
+      }
+    } else {
+      p.classList.remove('active');
+    }
+  }
+  if (stEl) {
+    stEl.style.display = 'block';
+    stEl.textContent = matchedSlides > 0
+      ? ('FILTRO ATIVO: ' + matchedSlides + ' SECAO(OES) ENCONTRADA(S) PARA "' + q.toUpperCase() + '"')
+      : ('NENHUMA OCORRENCIA ENCONTRADA PARA "' + q.toUpperCase() + '"');
+  }
+}
+
+document.addEventListener('keydown', function(e) {
+  var activeTag = document.activeElement ? document.activeElement.tagName : '';
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+  if (e.key === 'ArrowRight') stepSlide(1);
+  else if (e.key === 'ArrowLeft') stepSlide(-1);
+});
+</script>
 </body>
 </html>
 "@
