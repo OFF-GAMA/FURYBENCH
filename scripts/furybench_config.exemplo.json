@@ -1,0 +1,8 @@
+{
+  "TecnicoPadrao": "",
+  "PastaCentral": "",
+  "WebhookUrl": "",
+  "UrlPesados": "",
+  "AlertarSempre": false,
+  "_observacao": "Salve como scripts\\furybench_config.json (ignorado pelo Git) ou configure direto no botao 'Rede / Alertas' do Hub."
+}
