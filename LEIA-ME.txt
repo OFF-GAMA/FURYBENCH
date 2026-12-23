@@ -1,63 +1,56 @@
 ================================================================================
-  FURYBENCH PRO v3.1 — GUIA RÁPIDO (SIMPLES, PORTÁTIL & SEM BAGUNÇA)
+  FURYBENCH PRO v4.0 — MANUAL OPERACIONAL DE DIAGNOSTICO E HOMOLOGACAO
 ================================================================================
 
-COMO USAR EM 3 PASSOS:
+PROCEDIMENTO DE EXECUCAO EM 3 ETAPAS:
 
-1. Dê dois cliques no ÚNICO executável da pasta principal:
+1. INICIALIZACAO DO HUB PRINCIPAL
+   Execute o unico arquivo de entrada no diretorio raiz:
 
      FURYBENCH.bat
 
-   (Abre o Hub Visual Dark Mode — tudo fica ali dentro, sem precisar caçar
-    vários arquivos na pasta!)
+   (Abre o Hub em interface modular de 4 slides com pesquisa integrada em tempo
+    real. Para execucao automatizada sem interface, informe os parametros CLI
+    diretamente apos o nome do executavel.)
 
-2. Escolha no Hub o que deseja fazer na máquina:
+2. INSPECAO DE SAUDE E SELECAO DO PROTOCOLO
+   • Slide 01 (Saude): exibe telemetria ao vivo de CPU, Memoria RAM (Single vs
+     Dual-Channel), Disco / SSD SMART e Bateria / Alimentacao Energetica.
+     Recomenda-se utilizar "ELEVAR P/ ADMIN" para habilitar leitura termica
+     completa de CPU/NVMe, desgaste SMART e higienizacao de todos os perfis.
+   • Slide 02 (Ensaio): selecione Notebook ou Desktop e o protocolo desejado:
+     - Diagnostico Rapido (Raio-X, ~5-7s): auditoria preventiva sem carga.
+     - Homologacao Corporativa (~6 min): navegador isolado, Office e FurMark 2.
+     - Ensaio Intensivo (Burn-in, 12-15 min): carga maxima sustentada com
+       provisionamento automatico de ferramentas e massa pesada se ausente.
+   • Slide 03 (Parametros): ajuste opcoes de higienizacao, energia, navegador,
+     duracao e utilitarios (Provisionar Kit Completo, Copiar para Teste Manual
+     em C:\TesteMaquinas_Local, FurMark 2 GUI, LibreHardwareMonitor e PawnIO).
+   • Slide 04 (Ativo & Rede): registre Patrimonio, Setor, Responsavel Tecnico,
+     Diretorio Central UNC, Webhook (Discord/Teams/JSON) e abra o Dashboard.
 
-   • RAIO-X 5s (~7 segundos, zero estresse):
-     Auditoria expressa completa (SSD SMART, Bateria, Windows 7 dias + erros
-     WHEA, TPM/Secure Boot/BitLocker/Antivírus, Rede/Ping e Startup).
-
-   • USO CORPORATIVO (~6 min):
-     Testa uso diário de empresa (18 a 25 abas reais isoladas, SaaS, Office,
-     FurMark 2 720p, limpeza de caches multi-usuário e nota 0-100 por setor).
-
-   • PESADO / ESTRESSE MÁXIMO (12-15 min — para máquinas maiores / burn-in):
-     Marca SOZINHO a opção de baixar ferramentas + gerar os arquivos pesados
-     (~1,3 GB) numa lapada só caso ainda não estejam na pasta, e depois mói
-     CPU (100%), RAM (74%), GPU 1080p, FurMark 2 Full HD e Disco/SSD real!
-
-   (Dica: clique em "Admin" no Hub para liberar leitura térmica °C completa
-    e limpeza de caches de outras contas em C:\Users\*.)
-
-3. Botões extras úteis direto no Hub:
-
-   • Preparar Kit (1 Clique): arma Ferramentas + Arquivos Pesados na hora (~8s
-     nativo offline via Windows .NET, ou puxando da Rede/Downloads se existir).
-   • Copiar p/ C:\Teste: copia os arquivos pesados para C:\TesteMaquinas_Local
-     para você abrir manualmente no Excel, Photoshop, AutoCAD, Blender, DBeaver.
-   • Dashboard Geral: abre "resultados\DASHBOARD_FURYBENCH.html" com todas as
-     máquinas comparadas, filtros e pico térmico (°C).
-   • Rede / Alertas: configura Pasta Central na Rede, Webhook Discord/Teams e
-     Técnico Padrão (salvo em scripts\furybench_config.json sem poluir a raiz).
-   • Driver CPU C (PawnIO): instala sob demanda o driver oficial para leitura de
-     temperatura da CPU no Windows 11.
+3. ANALISE DE RESULTADOS E EXPORTACAO EM PDF
+   • O laudo individual salvo em "resultados\" apresenta 5 slides navegaveis,
+     campo de pesquisa instantanea e botao "IMPRIMIR / PDF" (@media print).
+   • O painel consolidado "resultados\DASHBOARD_FURYBENCH.html" agrega todos
+     os ensaios e auditorias (86 indicadores KPI) em modo offline.
 
 
 --------------------------------------------------------------------------------
-CHECKLIST RÁPIDO PARA TESTE MANUAL EM C:\TesteMaquinas_Local
+VERIFICACAO MANUAL EM APLICATIVOS CORPORATIVOS (C:\TesteMaquinas_Local)
 --------------------------------------------------------------------------------
-Clique em "Copiar p/ C:\Teste" no Hub e abra de C:\TesteMaquinas_Local (nunca
-direto do pendrive!):
-- [01_planilhas_e_dados] Excel (.xlsx 250k linhas + fórmulas) e Power BI (.csv 2M)
+No Slide 03 do Hub, acione "COPIAR MASSA P/ C:\TESTEMAQUINAS_LOCAL" e abra os
+arquivos a partir do disco local interno (evitando gargalos de barramento USB):
+- [01_planilhas_e_dados] Excel (.xlsx 250k linhas + formulas) e Power BI (.csv)
 - [02_design_imagem_e_video] Photoshop (.tif 96 MP), Illustrator (.svg 100k),
-  PDF 50 páginas e Premiere/VLC (.mp4 4K quando completo)
-- [03_3d_arquitetura_e_cad] Blender (.stl 1,5M triângulos / .obj) e AutoCAD (.dxf)
+  PDF 50 paginas e edicao de video 4K (.mp4 quando disponivel)
+- [03_3d_arquitetura_e_cad] Blender (.stl 1,5M triangulos / .obj) e AutoCAD (.dxf)
 - [04_dev_banco_e_compactacao] VS Code (.zip 15k arquivos / .jsonl 255 MB) e
-  DBeaver (consultas_teste.sql / .sqlite quando completo)
+  DBeaver (consultas_teste.sql / .sqlite quando disponivel)
 
 
 --------------------------------------------------------------------------------
-CRÉDITOS E LICENÇAS INCLUÍDAS
+CREDITOS E LICENCAS INCLUIDAS
 --------------------------------------------------------------------------------
 - Geeks3D FurMark 2 (ferramentas\FurMark\EULA.txt)
   https://www.geeks3d.com/furmark/

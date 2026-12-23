@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
-title FURYBENCH PRO v3.1 - Hub Central
+title FURYBENCH PRO v4.0 - Suite Corporativa de Diagnostico e Homologacao
 
 if "%~1"=="" (
     powershell.exe -STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0scripts\launcher.ps1"
     if errorlevel 1 (
-        echo [AVISO] Nao foi possivel abrir o Hub grafico. Iniciando no console...
+        echo [AVISO] Interface grafica indisponivel neste ambiente. Executando em modo terminal...
         powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\benchmark.ps1"
         pause
     )
@@ -13,16 +13,16 @@ if "%~1"=="" (
 )
 
 echo ============================================================================
-echo   FURYBENCH PRO v3.1 - EXECUCAO DIRETA POR PARAMETROS (%*)
+echo   FURYBENCH PRO v4.0 - EXECUCAO VIA LINHA DE COMANDO (%*)
 echo ============================================================================
 echo.
 powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\benchmark.ps1" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 echo.
 if "%EXIT_CODE%"=="0" (
-    echo Concluido! Relatorio Dark Mode salvo em "resultados\".
+    echo Execucao concluida com exito. Relatorio tecnico salvo em "resultados\".
 ) else (
-    echo Execucao finalizada com codigo %EXIT_CODE%.
+    echo Execucao encerrada com codigo de retorno %EXIT_CODE%.
 )
 echo.
 pause

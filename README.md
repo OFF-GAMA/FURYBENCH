@@ -1,80 +1,78 @@
-# FURYBENCH PRO v3.1 — Hub Corporativo Unificado, Raio-X, Compliance & Estresse Máximo
+# FURYBENCH PRO v4.0 — Suíte Corporativa de Diagnóstico, Telemetria de Hardware e Homologação
 
-![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v3.1-0EA5E9?style=flat-square)
-![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011%20(x64)-0078D4?style=flat-square&logo=windows&logoColor=white)
-![Hub Único](https://img.shields.io/badge/Ponto%20de%20Entrada-%C3%9Anico%20(FURYBENCH.bat)-16A34A?style=flat-square)
-![Motores GPU & Térmico](https://img.shields.io/badge/GPU%20%2B%20Sensores-FurMark%202%20%2B%20LibreHardwareMonitor%200.9.6-EA580C?style=flat-square&logo=opengl&logoColor=white)
-![Relatório](https://img.shields.io/badge/Laudo-Dark%20HTML%20%2B%20PDF%20%2B%20Dashboard%20%2B%20CSV%20(86%20KPIs)-7C3AED?style=flat-square)
+![Versão](https://img.shields.io/badge/Vers%C3%A3o-PRO%20v4.0-FFFFFF?style=flat-square&labelColor=121316)
+![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011%20(x64)-2D81FF?style=flat-square&logo=windows&logoColor=white)
+![Ponto de Entrada](https://img.shields.io/badge/Ponto%20de%20Entrada-%C3%9Anico%20(FURYBENCH.bat)-22C55E?style=flat-square)
+![Motores GPU & Térmico](https://img.shields.io/badge/Motores-FurMark%202%20%2B%20LibreHardwareMonitor%200.9.6-F96E46?style=flat-square&logo=opengl&logoColor=white)
+![Laudo Técnico](https://img.shields.io/badge/Laudo-Slides%20%2B%20Pesquisa%20%2B%20PDF%20%2B%20CSV%20(86%20KPIs)-9B7BFF?style=flat-square)
 
-> **Como usar em 10 segundos:** extraia a pasta, dê dois cliques em **[`FURYBENCH.bat`](FURYBENCH.bat)** (único executável na pasta!) e escolha tudo direto no **Hub Visual Dark Mode**. Sem bagunça de vários arquivos `.bat` soltos — ferramentas, driver de temperatura e a massa de **Arquivos Pesados (~1,3–1,5 GB)** preparam tudo **numa lapada só** quando você precisar!
+> Plataforma corporativa portátil para diagnóstico preventivo, inspeção de saúde de hardware (**CPU, Memória RAM, Armazenamento SMART e Bateria**), auditoria de logs **Windows 7 dias + WHEA**, conformidade técnica e homologação sob carga adaptativa. Desenvolvida com arquitetura visual modular em **slides e pesquisa em tempo real**, acessível por um ponto de entrada único ([`FURYBENCH.bat`](FURYBENCH.bat)).
 
 ---
 
-## 1. Pasta Limpa, Uso Intuitivo (`FURYBENCH.bat`)
+## 1. Estrutura Simplificada do Pacote
 
-Ao abrir a pasta do projeto ou extrair o ZIP da Release no pendrive, você vê apenas o essencial:
+O diretório principal mantém apenas o executável unificado, a documentação operacional e os subdiretórios técnicos organizados:
 
 ```text
 FURYBENCH/
-├── arquivos_pesados/   <-- Criada automaticamente (1 clique ou ao usar Estresse Máximo)
-├── ferramentas/        <-- FurMark 2 + LibreHardwareMonitor já inclusos no ZIP portátil
-├── resultados/         <-- Laudos HTML/PDF, comparativo CSV (86 KPIs) e Dashboard Geral
-├── scripts/            <-- Motores internos, Hub WPF e modelo furybench_config.exemplo.json
-├── FURYBENCH.bat       <-- ÚNICO ARQUIVO PARA CLICAR! (Abre o Hub ou aceita flags CLI)
-├── LEIA-ME.txt         <-- Guia rápido passo a passo
-└── README.md           <-- Documentação completa
+├── arquivos_pesados/   <-- Provisionada sob demanda ou automaticamente no protocolo Burn-in
+├── ferramentas/        <-- Binários portáteis Geeks3D FurMark 2 e LibreHardwareMonitor v0.9.6
+├── resultados/         <-- Laudos individuais HTML/PDF, comparativo CSV (86 KPIs) e Dashboard
+├── scripts/            <-- Módulos internos, Hub WPF e modelo scripts/furybench_config.exemplo.json
+├── FURYBENCH.bat       <-- Executável único de inicialização (Hub Gráfico ou parâmetros CLI)
+├── LEIA-ME.txt         <-- Guia operacional conciso
+└── README.md           <-- Documentação técnica completa
 ```
 
 ---
 
-## 2. Tudo Direto no Hub (3 Passos Simples)
+## 2. Hub Técnico em Slides com Pesquisa (`FURYBENCH.bat`)
 
-Ao abrir **[`FURYBENCH.bat`](FURYBENCH.bat)** *(dica: clique em **Admin** no Hub para liberar sensores completos de temperatura e limpeza multi-usuário)*:
+Ao executar [`FURYBENCH.bat`](FURYBENCH.bat), o Hub ([`scripts/launcher.ps1`](scripts/launcher.ps1)) apresenta 4 slides sequenciais com barra de pesquisa em tempo real (`Ctrl+F`) e atalhos de navegação (`Alt+Seta` ou botões `< ANTERIOR` / `PROXIMO >`):
 
-| O que você quer fazer | Onde clicar no Hub | O que acontece |
+| Slide | Módulo | Recursos e Telemetria Disponibilizados |
 | :--- | :--- | :--- |
-| **Triagem instantânea (~7s, zero estresse)** | **`RAIO-X 5s`** | Inventário, SSD SMART, Bateria, Windows 7d + WHEA, Compliance TI (TPM/Secure Boot/BitLocker/AV), Rede/Ping e Startup sem estressar a máquina |
-| **Homologar PC de escritório (~6 min)** | **Notebook / Desktop → `USO CORPORATIVO`** + **`INICIAR BENCHMARK`** | Abre Edge/Chrome isolado (18–25 abas), simula multitarefa + FurMark 2 720p, higieniza caches de todos os usuários e dá nota `0–100` por setor |
-| **Moer máquina grande no talo (12–15 min)** | **Notebook / Desktop → `PESADO / ESTRESSE MAXIMO`** + **`INICIAR BENCHMARK`** | **Marca automaticamente `Preparar/baixar tudo antes`**: garante FurMark + LHM e gera/importa os Arquivos Pesados numa lapada só antes do burn-in máximo (CPU 100%, RAM 74%, GPU 1080p, FurMark 2 Full HD, SSD/Disco real) |
-| **Deixar tudo pronto no pendrive antes** | **`Preparar Kit (1 Clique)`** | Baixa FurMark 2 + LHM (se faltar) e gera/importa os Arquivos Pesados offline em segundos nativamente via `.NET/C#` (zero dependência de Python/login!) |
-| **Testar nos softwares reais da empresa** | **`Copiar p/ C:\Teste`** | Copia `arquivos_pesados\` para `C:\TesteMaquinas_Local` e abre a pasta para abrir manualmente Excel, Photoshop, AutoCAD, Blender, DBeaver, VS Code etc. |
+| **`01 / SAÚDE`** | **Telemetria e Saúde de Hardware** | Inspeção instantânea de **CPU** (modelo, núcleos/threads, clock MHz, carga e temperatura ACPI), **Memória RAM** (capacidade, disponibilidade, topologia Dual vs. Single-Channel e MHz), **Disco / SSD SMART** (saúde Windows, vida útil restante `%`, erros SMART e ocupação `C:`) e **Bateria & Energia** (saúde `mWh`, desgaste `%`, ciclos e plano ativo). |
+| **`02 / ENSAIO`** | **Perfil de Estação e Protocolos** | Seleção automática de topologia (**Notebook** ou **Desktop / Workstation**) e escolha entre três protocolos:<br>• **`01` Diagnóstico Rápido (Raio-X, ~5–7s):** auditoria zero carga térmica sem alterações de energia.<br>• **`02` Homologação Corporativa (~6 min):** navegador isolado multi-abas (`18`/`25`), multitarefa, subsistemas e FurMark 2 `720p`.<br>• **`03` Ensaio Intensivo / Burn-in (12–15 min):** provisiona ferramentas/massa pesada automaticamente caso ausente e aplica carga máxima sustentada com FurMark 2 `1080p`. |
+| **`03 / PARÂMETROS`** | **Parametrização e Provisionamento** | Controle granular de higienização multi-usuário, plano de energia, navegador isolado, duração customizável e utilitários: **Provisionar Kit Completo (1 Clique)**, **Copiar Massa para `C:\TesteMaquinas_Local`**, **FurMark 2 GUI**, **LibreHardwareMonitor** e instalação sob demanda do **Driver PawnIO**. |
+| **`04 / ATIVO & REDE`** | **Inventário, Rede e Laudos** | Campos de **Patrimônio**, **Setor** e **Responsável Técnico**, configuração persistente em `scripts/furybench_config.json` (**Diretório Central UNC**, **Webhook Discord/Teams/JSON**, URL alternativa de pacote e notificação) e acesso direto ao **Dashboard Consolidado** e **Repositório de Laudos**. |
 
 ---
 
-## 3. Como Funciona a Preparação "Numa Lapada Só" (`scripts/preparar_kit.ps1`)
+## 3. Laudo HTML em Slides, Pesquisa Integrada e Impressão PDF
 
-Não importa se o computador da empresa é recém-formatado, está sem Python ou não tem acesso ao GitHub privado:
+Cada execução gera um laudo individual autocontido em `resultados\` organizado em **5 slides navegáveis** com campo de pesquisa instantânea e suporte nativo à impressão corporativa (`IMPRIMIR / PDF` com folha de estilo `@media print` em fundo claro):
 
-1. **Ferramentas Portáteis (`ferramentas\`):** o ZIP portátil da Release já traz **Geeks3D FurMark 2.10.2** (`EULA.txt`) e **LibreHardwareMonitor v0.9.6** (`LICENSE` MPL-2.0). Se estiverem faltando (ex.: clone puro do Git), `preparar_kit.ps1` baixa ambos com verificação automática de **SHA-256**.
-2. **Arquivos Pesados (`arquivos_pesados\`, 1,3–1,5 GB):**
-   - **Espelho local / rede primeiro:** se existir `arquivos_pesados` na **Pasta Central da Rede** configurada ou `arquivos_pesados_v1.zip` em `Downloads`, importa de lá.
-   - **Gerador Nativo Windows (.NET/C#) em ~8–15 segundos:** se não houver ZIP/espelho externo, gera nativamente e 100% offline **sem Python e sem internet** os arquivos reais pesados (`dados_vendas_2M_linhas.csv`, `dataset_logs_json_250MB.jsonl`, `projeto_dev_15000_arquivos.zip`, `imagem_ultra_alta_res_12000x8000.tif` 96 MP, `planilha_financeira_pesada.xlsx` 250k linhas, `catalogo_pesado_50_paginas_alta_res.pdf` 50 págs, `arte_vetorial_complexa_100k_objetos.svg`, `modelo_3d_alta_densidade_1_5M_triangulos.stl`, `cena_arquitetura_complexa.obj`, `planta_industrial_pesada_200k_entidades.dxf` + carga streaming 270 MB — e completa `.mp4`/`.sqlite` se Python+OpenCV já estiverem presentes!).
-   - **Segurança de disco:** verifica se há pelo menos **2,5 GB livres** antes de gravar no pendrive ou disco local.
-3. **Driver CPU `°C` (`PawnIO`):** badge próprio no topo do Hub e botão **Driver CPU C (PawnIO)** sob demanda (baixando o instalador oficial assinado de `github.com/namazso/PawnIO.Setup`, sem inflar o ZIP).
-
----
-
-## 4. Recursos Corporativos Incluídos (v3.1)
-
-- **Saúde SSD/NVMe (SMART) & Bateria (Notebooks):** vida útil restante (`%`), GB gravados, erros SMART e horas ligado (`Get-StorageReliabilityCounter` + sensores LHM); desgaste `mWh` e ciclos via `powercfg /batteryreport /xml`.
-- **Auditoria Windows 7 Dias + Erros Críticos WHEA:** `Microsoft-Windows-WHEA-Logger` (`IDs 17, 18, 19, 20, 47`) somados a desligamentos inesperados (`41`/`6008`), BSOD (`1001`/Minidump), desligamento térmico (`86/87/125`), erros disco/NTFS, TDR de vídeo (`4101`) e app crashes (`1000/1002`).
-- **Compliance TI & Rede:** alerta RAM Single-Channel vs Dual-Channel, TPM 2.0, Secure Boot, BitLocker (`C:`), Antivírus/EDR (`SecurityCenter2`), ativação Windows, Ethernet (`100 Mbps` alerta vs `1 Gbps+`) + ping gateway, câmera/áudio e lista Startup.
-- **Patrimônio, Impressão PDF, Central na Rede & Webhooks:** tags opcionais de **Patrimônio / Setor / Técnico**, botão **`IMPRIMIR / PDF`** (`@media print` fundo branco), consolidação em **Pasta Central** + **`DASHBOARD_FURYBENCH.html`** (`86 KPIs`) + **Webhooks** (Discord / Teams / JSON), com configuração salva sem poluir a raiz em `scripts\furybench_config.json` (modelo em [`scripts/furybench_config.exemplo.json`](scripts/furybench_config.exemplo.json), ignorado pelo Git).
+1. **`01 / VISÃO EXECUTIVA`:** alertas críticos, classificação de adequação (`0–100`) por perfil operacional, **Capacidades Homologadas**, **Limitações Técnicas e Restrições** e recomendações de engenharia.
+2. **`02 / SAÚDE DE HARDWARE`:** cartões dedicados de **CPU**, **Memória RAM**, **Armazenamento SMART**, **Bateria/Alimentação** e curva térmica completa (`°C`) via LibreHardwareMonitor / `nvidia-smi` / FurMark 2 / ACPI.
+3. **`03 / WINDOWS 7D & WHEA`:** auditoria dos últimos 7 dias para erros de hardware **WHEA** (`IDs 17, 18, 19, 20, 47`), desligamentos inesperados (`41`/`6008`), **BSOD** (`1001`/Minidump), desligamento térmico (`86/87/125`), erros de disco/NTFS (`7/11/51/55/129/153`), reset de driver de vídeo (`TDR 4101`) e travamentos de aplicativos (`1000/1002`).
+4. **`04 / BENCHMARKS`:** métricas por subsistema (CPU Single/Multi, Raytracing, Imagem 4K, AES/SHA-256/GZip, ERP, DirectX, FurBench OpenGL, FurMark 2, RAM/latência, Disco sem cache `FILE_FLAG_NO_BUFFERING`, cargas reais do kit, controlador adaptativo em malha fechada e relatório de higienização por perfil em `C:\Users\*`).
+5. **`05 / COMPLIANCE & BOOT`:** canal de RAM, **TPM 2.0**, **Secure Boot**, **BitLocker (`C:`)**, **Antivírus/EDR (`SecurityCenter2`)**, ativação do Windows, link Ethernet (`100 Mbps` vs `1 Gbps+`) com latência de ping ao gateway, periféricos de videoconferência e lista completa de programas na inicialização (`Startup`).
 
 ---
 
-## 5. Uso Avançado via Terminal (`FURYBENCH.bat` ou `scripts\benchmark.ps1`)
+## 4. Provisionamento Automatizado (`scripts/preparar_kit.ps1`)
 
-Você pode passar parâmetros direto para o próprio **[`FURYBENCH.bat`](FURYBENCH.bat)**:
+O módulo de provisionamento unificado valida espaço livre (`>= 2,5 GB`) e prepara o ambiente em etapa única:
+- **Ferramentas Portáteis:** Geeks3D FurMark 2.10.2 e LibreHardwareMonitor v0.9.6 validados por **SHA-256** (já incluídos no ZIP portátil de Release).
+- **Massa de Dados Pesada (`~1,3–1,5 GB`):** busca inicialmente espelho em **Diretório Central de Rede**, pacote local `arquivos_pesados_v1.zip` em `Downloads` ou URL configurada; na ausência de pacote externo, compila e executa um **gerador nativo `.NET / C#` offline** (gerando CSV `2M` linhas, JSONL `255 MB`, ZIP `15.000` arquivos, TIFF `96 MP`, XLSX `250k` linhas, PDF `50` páginas, SVG `100k`, STL `1,5M` triângulos, OBJ, DXF R12 e arquivo streaming `270 MB`, além de completar `.mp4` e `.sqlite` caso Python+OpenCV estejam presentes).
+
+---
+
+## 5. Execução via Linha de Comando (`FURYBENCH.bat` / `scripts/benchmark.ps1`)
 
 ```powershell
-# Raio-X rapido (~7s, sem estresse) com tag de patrimonio
-FURYBENCH.bat -SomenteAuditoria -Patrimonio "PAT-0142" -Setor "TI" -Tecnico "Thiago"
+# Diagnóstico preventivo rápido (~5-7s) com registro patrimonial
+FURYBENCH.bat -SomenteAuditoria -Patrimonio "PAT-0142" -Setor "Engenharia" -Tecnico "Responsavel"
 
-# Desktop Pesado / Estresse Maximo preparando ferramentas + arquivos pesados numa lapada so
-FURYBENCH.bat -TipoEstacao Desktop -Modo Pesado -PrepararTudo
+# Homologação Corporativa Desktop (~6 min)
+FURYBENCH.bat -TipoEstacao Desktop -Modo Corporativo -Patrimonio "PAT-0142"
 
-# Notebook Corporativo (~6 min) consolidando em Pasta Central na Rede
+# Ensaio de carga sustentada Desktop (15 min) com provisionamento automático
+FURYBENCH.bat -TipoEstacao Desktop -Modo Pesado -DuracaoMinutos 15 -PrepararTudo
+
+# Homologação Notebook com consolidação em diretório central de rede
 FURYBENCH.bat -TipoEstacao Notebook -Modo Corporativo -PastaCentral "\\SERVIDOR\FuryBench"
 ```
 
