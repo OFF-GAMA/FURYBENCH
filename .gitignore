@@ -25,6 +25,7 @@ ferramentas/
 
 # Configuracao local privada de Rede/Webhook
 furybench_config.json
+scripts/furybench_config.json
 
 # Temporários Python/Windows
 __pycache__/
