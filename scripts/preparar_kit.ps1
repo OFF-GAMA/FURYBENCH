@@ -8,6 +8,7 @@
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $ScriptDir = $PSScriptRoot
 if ([string]::IsNullOrEmpty($ScriptDir)) {
@@ -20,7 +21,8 @@ $LhmDest  = Join-Path $ToolsDir "LibreHardwareMonitor"
 $ArqDir   = Join-Path $KitRoot "arquivos_pesados"
 
 # Carrega defaults de config se nao informados via argumento
-foreach ($cfgCand in @((Join-Path $ScriptDir "furybench_config.json"), (Join-Path $KitRoot "furybench_config.json"))) {
+$AppDataCfg = Join-Path (Join-Path $env:APPDATA "FURYBENCH PRO") "furybench_config.json"
+foreach ($cfgCand in @((Join-Path $ScriptDir "furybench_config.json"), (Join-Path $KitRoot "furybench_config.json"), $AppDataCfg)) {
     if (Test-Path -LiteralPath $cfgCand) {
         try {
             $cfgObj = Get-Content -LiteralPath $cfgCand -Raw -Encoding UTF8 | ConvertFrom-Json

@@ -51,7 +51,8 @@ $KitRoot = Split-Path -Parent $ScriptDir
 $ArqDir  = Join-Path $KitRoot "arquivos_pesados"
 $ResDir  = Join-Path $KitRoot "resultados"
 $CfgFile = ""
-foreach ($candCfg in @((Join-Path $ScriptDir "furybench_config.json"), (Join-Path $KitRoot "furybench_config.json"))) {
+$AppDataCfg = Join-Path (Join-Path $env:APPDATA "FURYBENCH PRO") "furybench_config.json"
+foreach ($candCfg in @((Join-Path $ScriptDir "furybench_config.json"), (Join-Path $KitRoot "furybench_config.json"), $AppDataCfg)) {
     if (Test-Path -LiteralPath $candCfg) { $CfgFile = $candCfg; break }
 }
 
@@ -133,9 +134,9 @@ $BenchStartTime = Get-Date
 try { Clear-Host } catch { }
 Write-Host "============================================================================" -ForegroundColor Cyan
 if ($SomenteAuditoria) {
-    Write-Host ("  FURYBENCH PRO v4.0 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO v5.0 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
 } else {
-    Write-Host ("  FURYBENCH PRO v4.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO v5.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
 }
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Info ("Pasta do Kit : " + $KitRoot)
@@ -4968,7 +4969,7 @@ function Send-FuryWebhookNotification {
         $payloadObj = $null
         if ($WebhookUrl -match 'discord(?:app)?\.com/api/webhooks') {
             $payloadObj = @{
-                username = "FURYBENCH PRO v4.0"
+                username = "FURYBENCH PRO v5.0"
                 embeds   = @(@{
                     title       = "[$sevLabel] FURYBENCH PRO - $Hostname ($TipoEstacao / $ModoExecucao)"
                     description = $WinHealth.Summary
@@ -4989,7 +4990,7 @@ function Send-FuryWebhookNotification {
                 "@context"   = "http://schema.org/extensions"
                 themeColor   = $colorHex
                 summary      = "FURYBENCH [$sevLabel] $Hostname"
-                title        = "FURYBENCH PRO v4.0 [$sevLabel] - $Hostname$metaStr"
+                title        = "FURYBENCH PRO v5.0 [$sevLabel] - $Hostname$metaStr"
                 text         = $msgSummary
                 sections     = @(@{
                     facts = @(
@@ -5003,7 +5004,7 @@ function Send-FuryWebhookNotification {
             }
         } else {
             $payloadObj = @{
-                source        = "FURYBENCH PRO v4.0"
+                source        = "FURYBENCH PRO v5.0"
                 severity      = $sevLabel
                 timestamp     = (Get-Date).ToString("o")
                 hostname      = $Hostname
@@ -5185,7 +5186,7 @@ function Update-FuryBenchDashboard {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v4.0 — Painel Consolidado da Frota</title>
+<title>FURYBENCH PRO v5.0 — Painel Consolidado da Frota</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 24px; }
@@ -5230,7 +5231,7 @@ function Update-FuryBenchDashboard {
 <div class="wrap">
   <div class="header">
     <div>
-      <div class="pill">FURYBENCH PRO v4.0 // PAINEL CONSOLIDADO DA FROTA</div>
+      <div class="pill">FURYBENCH PRO v5.0 // PAINEL CONSOLIDADO DA FROTA</div>
       <h1>Telemetria Termica (&deg;C), Saude de Hardware, Windows 7d e Conformidade</h1>
       <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (86 indicadores KPI | Execucao Offline)</div>
     </div>
@@ -5294,7 +5295,7 @@ function Update-FuryBenchDashboard {
     </div>
   </div>
 
-  <div class="footer">FURYBENCH PRO v4.0 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
+  <div class="footer">FURYBENCH PRO v5.0 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
 </div>
 
 <script>
@@ -6689,7 +6690,7 @@ if (-not $SomenteAuditoria) {
     }
 
     if (-not $SomenteAuditoria) {
-        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v4.0 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v5.0 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
         Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
             $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
         foreach ($pf in $Perfis) {
@@ -6698,7 +6699,7 @@ if (-not $SomenteAuditoria) {
             Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
         }
     } else {
-        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v4.0 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v5.0 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
         Write-Host ("  Win7d: {0} | SSD: {1} | Rede: {2} | Duracao: {3}s" -f $WinHealth.Status, $StorageBat.DiskHealthStatus, $Compliance.NetLinkSummary, $TotalDurSec) -ForegroundColor Cyan
     }
 
@@ -7383,7 +7384,7 @@ if (-not $SomenteAuditoria) {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v4.0 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
+<title>FURYBENCH PRO v5.0 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 20px 24px 40px 24px; }
@@ -7492,7 +7493,7 @@ if (-not $SomenteAuditoria) {
         <a href="DASHBOARD_FURYBENCH.html" class="btn-top no-print">DASHBOARD DA FROTA &nearr;</a>
         <button type="button" class="btn-top btn-print no-print" onclick="window.print()">IMPRIMIR / PDF</button>
       </div>
-      <h1>FURYBENCH PRO v4.0 // $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <h1>FURYBENCH PRO v5.0 // $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
       <div class="sub">
         Operador: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao: $TotalDurSec s$ativoSubHtml<br>
         Sistema: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
@@ -7567,7 +7568,7 @@ if (-not $SomenteAuditoria) {
     $startupHtml
   </section>
 
-  <div class="footer">Gerado pelo FURYBENCH PRO v4.0 ($TipoEstacao / $ModoExecucao) | Execucao Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#74AAFF;text-decoration:none;" class="no-print">Abrir Painel Consolidado da Frota</a></div>
+  <div class="footer">Gerado pelo FURYBENCH PRO v5.0 ($TipoEstacao / $ModoExecucao) | Execucao Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#74AAFF;text-decoration:none;" class="no-print">Abrir Painel Consolidado da Frota</a></div>
 </div>
 
 <script>
