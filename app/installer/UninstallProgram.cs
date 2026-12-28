@@ -12,9 +12,9 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Desinstalador FURYBENCH PRO")]
-[assembly: AssemblyProduct("FURYBENCH PRO v5.0")]
-[assembly: AssemblyVersion("5.0.0.0")]
-[assembly: AssemblyFileVersion("5.0.0.0")]
+[assembly: AssemblyProduct("FURYBENCH PRO")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace FuryBenchInstaller
 {
@@ -28,20 +28,22 @@ namespace FuryBenchInstaller
         private readonly Button _btnUninstall;
         private readonly Button _btnClose;
 
-        private static readonly Color BgCanvas = Color.FromArgb(0x12, 0x13, 0x16);
-        private static readonly Color BgCard = Color.FromArgb(0x10, 0x10, 0x14);
-        private static readonly Color BgRecessed = Color.FromArgb(0x06, 0x06, 0x07);
-        private static readonly Color TextPrimary = Color.FromArgb(0xF2, 0xF1, 0xEE);
-        private static readonly Color TextMuted = Color.FromArgb(0x9E, 0xA4, 0xB0);
-        private static readonly Color AccentOrange = Color.FromArgb(0xFF, 0x4F, 0x17);
-        private static readonly Color BorderColor = Color.FromArgb(0x24, 0x26, 0x2C);
+        private static readonly Color BgCanvas = Color.FromArgb(0x0B, 0x1F, 0x17);
+        private static readonly Color BgCard = Color.FromArgb(0x12, 0x2B, 0x21);
+        private static readonly Color BgInteractive = Color.FromArgb(0x18, 0x38, 0x2B);
+        private static readonly Color BgRecessed = Color.FromArgb(0x07, 0x16, 0x10);
+        private static readonly Color TextPrimary = Color.FromArgb(0xE9, 0xF7, 0xD9);
+        private static readonly Color TextMuted = Color.FromArgb(0x89, 0xAE, 0x9A);
+        private static readonly Color AccentGold = Color.FromArgb(0xE8, 0xC1, 0x5A);
+        private static readonly Color BorderColor = Color.FromArgb(0x3E, 0x6B, 0x55);
+        private static readonly Color BorderInteractive = Color.FromArgb(0x74, 0x99, 0x86);
 
         public UninstallForm(string installDir, Dictionary<string, object> meta)
         {
             _installDir = installDir;
             _meta = meta;
 
-            Text = "FURYBENCH PRO v5.0 — Desinstalacao";
+            Text = "FURYBENCH PRO — Desinstalacao";
             Size = new Size(540, 340);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -63,16 +65,16 @@ namespace FuryBenchInstaller
             };
 
             Label lblEyebrow = new Label();
-            lblEyebrow.Text = "DESINSTALADOR OFICIAL // FURYBENCH PRO v5.0";
+            lblEyebrow.Text = "DESINSTALADOR OFICIAL // FURYBENCH PRO";
             lblEyebrow.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            lblEyebrow.ForeColor = AccentOrange;
+            lblEyebrow.ForeColor = AccentGold;
             lblEyebrow.Location = new Point(20, 12);
             lblEyebrow.AutoSize = true;
 
             Label lblTitle = new Label();
             lblTitle.Text = "Remover FURYBENCH PRO desta estacao";
             lblTitle.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
-            lblTitle.ForeColor = Color.White;
+            lblTitle.ForeColor = TextPrimary;
             lblTitle.Location = new Point(18, 30);
             lblTitle.AutoSize = true;
 
@@ -125,9 +127,9 @@ namespace FuryBenchInstaller
             _btnUninstall.Location = new Point(242, 258);
             _btnUninstall.FlatStyle = FlatStyle.Flat;
             _btnUninstall.FlatAppearance.BorderSize = 1;
-            _btnUninstall.FlatAppearance.BorderColor = AccentOrange;
-            _btnUninstall.BackColor = Color.White;
-            _btnUninstall.ForeColor = BgRecessed;
+            _btnUninstall.FlatAppearance.BorderColor = AccentGold;
+            _btnUninstall.BackColor = AccentGold;
+            _btnUninstall.ForeColor = BgCanvas;
             _btnUninstall.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             _btnUninstall.Click += OnUninstallClick;
 
@@ -137,8 +139,8 @@ namespace FuryBenchInstaller
             _btnClose.Location = new Point(379, 258);
             _btnClose.FlatStyle = FlatStyle.Flat;
             _btnClose.FlatAppearance.BorderSize = 1;
-            _btnClose.FlatAppearance.BorderColor = BorderColor;
-            _btnClose.BackColor = BgCard;
+            _btnClose.FlatAppearance.BorderColor = BorderInteractive;
+            _btnClose.BackColor = BgInteractive;
             _btnClose.ForeColor = TextPrimary;
             _btnClose.Click += delegate(object s, EventArgs e) { Close(); };
 
@@ -175,7 +177,7 @@ namespace FuryBenchInstaller
                         {
                             _prog.Value = 100;
                             _lblStatus.Text = "Desinstalacao concluida com exito.";
-                            MessageBox.Show(this, "FURYBENCH PRO v5.0 foi removido do sistema.", "FURYBENCH PRO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            MessageBox.Show(this, "FURYBENCH PRO foi removido do sistema.", "FURYBENCH PRO", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             UninstallEngine.ScheduleSelfCleanup(_installDir, keepReports);
                             Close();
                         });

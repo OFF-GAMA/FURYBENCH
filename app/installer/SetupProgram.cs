@@ -13,12 +13,12 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Instalador FURYBENCH PRO v5.0")]
-[assembly: AssemblyDescription("Assistente de Instalacao do FURYBENCH PRO v5.0")]
+[assembly: AssemblyTitle("Instalador FURYBENCH PRO")]
+[assembly: AssemblyDescription("Assistente de Instalacao do FURYBENCH PRO")]
 [assembly: AssemblyCompany("FURYBENCH PRO")]
-[assembly: AssemblyProduct("FURYBENCH PRO v5.0 Setup")]
-[assembly: AssemblyVersion("5.0.0.0")]
-[assembly: AssemblyFileVersion("5.0.0.0")]
+[assembly: AssemblyProduct("FURYBENCH PRO Setup")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace FuryBenchSetup
 {
@@ -162,7 +162,7 @@ namespace FuryBenchSetup
                     ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
                     : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 desktopLnk = Path.Combine(deskBase, "FURYBENCH PRO.lnk");
-                CreateShortcut(desktopLnk, exePath, destRoot, "FURYBENCH PRO v5.0 — Suite Corporativa de Diagnostico");
+                CreateShortcut(desktopLnk, exePath, destRoot, "FURYBENCH PRO — Suite Corporativa de Diagnostico");
             }
             if (opts.CreateStartMenu)
             {
@@ -171,16 +171,16 @@ namespace FuryBenchSetup
                     : Environment.GetFolderPath(Environment.SpecialFolder.Programs);
                 startDir = Path.Combine(progBase, "FURYBENCH PRO");
                 if (!Directory.Exists(startDir)) Directory.CreateDirectory(startDir);
-                CreateShortcut(Path.Combine(startDir, "FURYBENCH PRO.lnk"), exePath, destRoot, "Abrir FURYBENCH PRO v5.0");
+                CreateShortcut(Path.Combine(startDir, "FURYBENCH PRO.lnk"), exePath, destRoot, "Abrir FURYBENCH PRO");
                 if (File.Exists(uninstallPath))
                 {
-                    CreateShortcut(Path.Combine(startDir, "Desinstalar FURYBENCH PRO.lnk"), uninstallPath, destRoot, "Remover FURYBENCH PRO v5.0");
+                    CreateShortcut(Path.Combine(startDir, "Desinstalar FURYBENCH PRO.lnk"), uninstallPath, destRoot, "Remover FURYBENCH PRO");
                 }
             }
 
             if (cb != null) cb(95, "Registrando aplicativo e metadados...");
             Dictionary<string, object> meta = new Dictionary<string, object>();
-            meta["version"] = "5.0.0";
+            meta["product"] = "FURYBENCH PRO";
             meta["scope"] = opts.AllUsers ? "Machine" : "User";
             meta["installDir"] = destRoot;
             meta["desktopShortcut"] = desktopLnk;
@@ -272,8 +272,7 @@ namespace FuryBenchSetup
             {
                 if (key == null) return;
                 int sizeKb = (int)Math.Max(1024, Math.Round(extractedBytes / 1024.0));
-                key.SetValue("DisplayName", "FURYBENCH PRO v5.0", RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "5.0.0", RegistryValueKind.String);
+                key.SetValue("DisplayName", "FURYBENCH PRO", RegistryValueKind.String);
                 key.SetValue("Publisher", "FURYBENCH PRO", RegistryValueKind.String);
                 key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);
                 key.SetValue("InstallLocation", destRoot, RegistryValueKind.String);
@@ -311,20 +310,22 @@ namespace FuryBenchSetup
         private Label _lblFinishSummary;
         private CheckBox _chkLaunchNow;
 
-        private static readonly Color BgCanvas = Color.FromArgb(0x12, 0x13, 0x16);
-        private static readonly Color BgCard = Color.FromArgb(0x10, 0x10, 0x14);
-        private static readonly Color BgRecessed = Color.FromArgb(0x06, 0x06, 0x07);
-        private static readonly Color TextPrimary = Color.FromArgb(0xF2, 0xF1, 0xEE);
-        private static readonly Color TextMuted = Color.FromArgb(0x9E, 0xA4, 0xB0);
-        private static readonly Color BorderColor = Color.FromArgb(0x24, 0x26, 0x2C);
-        private static readonly Color AccentOrange = Color.FromArgb(0xFF, 0x4F, 0x17);
+        private static readonly Color BgCanvas = Color.FromArgb(0x0B, 0x1F, 0x17);
+        private static readonly Color BgCard = Color.FromArgb(0x12, 0x2B, 0x21);
+        private static readonly Color BgInteractive = Color.FromArgb(0x18, 0x38, 0x2B);
+        private static readonly Color BgRecessed = Color.FromArgb(0x07, 0x16, 0x10);
+        private static readonly Color TextPrimary = Color.FromArgb(0xE9, 0xF7, 0xD9);
+        private static readonly Color TextMuted = Color.FromArgb(0x89, 0xAE, 0x9A);
+        private static readonly Color BorderColor = Color.FromArgb(0x3E, 0x6B, 0x55);
+        private static readonly Color BorderInteractive = Color.FromArgb(0x74, 0x99, 0x86);
+        private static readonly Color AccentGold = Color.FromArgb(0xE8, 0xC1, 0x5A);
 
         public SetupWizardForm(InstallOptions initialOpts, int startStep)
         {
             _opts = initialOpts;
             _step = startStep;
 
-            Text = "Instalador — FURYBENCH PRO v5.0";
+            Text = "Instalador — FURYBENCH PRO";
             Size = new Size(760, 520);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -347,15 +348,15 @@ namespace FuryBenchSetup
             };
 
             Label sbBrand = new Label();
-            sbBrand.Text = "FURYBENCH PRO\r\nv5.0 SETUP";
+            sbBrand.Text = "FURYBENCH PRO\r\nINSTALADOR";
             sbBrand.Font = new Font("Consolas", 11f, FontStyle.Bold);
-            sbBrand.ForeColor = Color.White;
+            sbBrand.ForeColor = TextPrimary;
             sbBrand.Location = new Point(18, 20);
             sbBrand.Size = new Size(176, 44);
             sidebar.Controls.Add(sbBrand);
 
             Panel accentLine = new Panel();
-            accentLine.BackColor = AccentOrange;
+            accentLine.BackColor = AccentGold;
             accentLine.Location = new Point(18, 68);
             accentLine.Size = new Size(48, 3);
             sidebar.Controls.Add(accentLine);
@@ -442,15 +443,16 @@ namespace FuryBenchSetup
             }
 
             // 01 Boas-Vindas
-            AddPageHeader(_pages[0], "ETAPA 01 // BEM-VINDO AO FURYBENCH PRO v5.0", "Suite Corporativa de Diagnostico e Homologacao");
+            AddPageHeader(_pages[0], "ETAPA 01 // BEM-VINDO AO FURYBENCH PRO", "Suite Corporativa de Diagnostico e Homologacao");
             TextBox welcomeBox = MakeReadonlyBox(
-                "Este assistente guiara a instalacao do aplicativo FURYBENCH PRO v5.0 em sua estacao Windows.\r\n\r\n" +
-                "RECURSOS INTEGRADOS:\r\n" +
-                "  • Aplicativo Desktop Hibrido (FURYBENCH.exe) com Osciloscopio em Tempo Real\r\n" +
-                "  • Diagnostico Rapido (Raio-X 5s): CPU, RAM Dual/Single-Channel, SSD SMART, Bateria e WHEA 7d\r\n" +
-                "  • Protocolos Corporativo e Intensivo (Burn-in) sem janela preta de terminal\r\n" +
-                "  • Ferramentas portateis inclusas: Geeks3D FurMark 2 e LibreHardwareMonitor v0.9.6\r\n" +
-                "  • Visualizador integrado de laudos HTML/PDF e Dashboard Consolidado da Frota\r\n\r\n" +
+                "Este assistente guiara a instalacao do aplicativo FURYBENCH PRO em sua estacao Windows.\r\n\r\n" +
+                "RECURSOS INTEGRADOS (6 MODULOS):\r\n" +
+                "  • Monitoramento 1:1 com o Gerenciador de Tarefas + Osciloscopio em Tempo Real\r\n" +
+                "  • Inventario Profundo (Service Tag, BIOS, Slots RAM, Monitores EDID e Drivers PnP)\r\n" +
+                "  • Auditoria de Rede, Wi-Fi (2,4 vs 5 GHz), Jitter/Perda e Bancada de Perifericos\r\n" +
+                "  • Protocolos Raio-X, Corporativo e Intensivo (Burn-in) sem janela preta de terminal\r\n" +
+                "  • Ferramentas portateis: Geeks3D FurMark 2 e LibreHardwareMonitor v0.9.6\r\n" +
+                "  • Visualizador integrado de laudos HTML (98 KPIs) e Dashboard da Frota\r\n\r\n" +
                 "Clique em Avancar para revisar os termos de licenca.",
                 new Point(26, 98), new Size(478, 290));
             _pages[0].Controls.Add(welcomeBox);
@@ -458,7 +460,7 @@ namespace FuryBenchSetup
             // 02 Licenca
             AddPageHeader(_pages[1], "ETAPA 02 // TERMOS DE USO E LICENCAS INCLUIDAS", "Leia os termos abaixo antes de prosseguir");
             TextBox licBox = MakeReadonlyBox(
-                "FURYBENCH PRO v5.0 — SUITE CORPORATIVA DE HOMOLOGACAO DE HARDWARE\r\n" +
+                "FURYBENCH PRO — SUITE CORPORATIVA DE HOMOLOGACAO DE HARDWARE\r\n" +
                 "Copyright (c) FURYBENCH PRO. Uso autorizado para diagnostico, auditoria preventiva e homologacao tecnica de estacoes de trabalho.\r\n\r\n" +
                 "COMPONENTES DE TERCEIROS EMBUTIDOS:\r\n" +
                 "1. Geeks3D FurMark 2 (ferramentas\\FurMark\\EULA.txt)\r\n" +
@@ -476,7 +478,7 @@ namespace FuryBenchSetup
             _chkAcceptLicense.Text = "Aceito os termos de licenca para prosseguir com a instalacao";
             _chkAcceptLicense.Location = new Point(26, 358);
             _chkAcceptLicense.AutoSize = true;
-            _chkAcceptLicense.ForeColor = Color.White;
+            _chkAcceptLicense.ForeColor = TextPrimary;
             _chkAcceptLicense.CheckedChanged += delegate(object s, EventArgs e)
             {
                 if (_step == 1) _btnNext.Enabled = _chkAcceptLicense.Checked;
@@ -528,7 +530,7 @@ namespace FuryBenchSetup
             _txtInstallDir.Location = new Point(26, 190);
             _txtInstallDir.Size = new Size(375, 26);
             _txtInstallDir.BackColor = BgRecessed;
-            _txtInstallDir.ForeColor = Color.White;
+            _txtInstallDir.ForeColor = TextPrimary;
             _txtInstallDir.BorderStyle = BorderStyle.FixedSingle;
             _txtInstallDir.TextChanged += delegate(object s, EventArgs e) { RefreshDiskSpaceLabel(); };
 
@@ -598,7 +600,7 @@ namespace FuryBenchSetup
             _pages[3].Controls.Add(_progBar);
 
             // 05 Conclusao
-            AddPageHeader(_pages[4], "ETAPA 05 // INSTALACAO CONCLUIDA", "FURYBENCH PRO v5.0 pronto para utilizacao");
+            AddPageHeader(_pages[4], "ETAPA 05 // INSTALACAO CONCLUIDA", "FURYBENCH PRO pronto para utilizacao");
             _lblFinishSummary = new Label();
             _lblFinishSummary.Location = new Point(26, 105);
             _lblFinishSummary.Size = new Size(478, 120);
@@ -609,7 +611,7 @@ namespace FuryBenchSetup
             _chkLaunchNow.Checked = true;
             _chkLaunchNow.Location = new Point(26, 240);
             _chkLaunchNow.AutoSize = true;
-            _chkLaunchNow.ForeColor = Color.White;
+            _chkLaunchNow.ForeColor = TextPrimary;
 
             _pages[4].Controls.Add(_lblFinishSummary);
             _pages[4].Controls.Add(_chkLaunchNow);
@@ -620,14 +622,14 @@ namespace FuryBenchSetup
             Label eb = new Label();
             eb.Text = eyebrow;
             eb.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            eb.ForeColor = AccentOrange;
+            eb.ForeColor = AccentGold;
             eb.Location = new Point(26, 22);
             eb.AutoSize = true;
 
             Label tit = new Label();
             tit.Text = title;
             tit.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            tit.ForeColor = Color.White;
+            tit.ForeColor = TextPrimary;
             tit.Location = new Point(24, 44);
             tit.Size = new Size(480, 32);
 
@@ -659,9 +661,9 @@ namespace FuryBenchSetup
             b.Size = sz;
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = primary ? Color.White : BorderColor;
-            b.BackColor = primary ? Color.White : BgCard;
-            b.ForeColor = primary ? BgRecessed : TextPrimary;
+            b.FlatAppearance.BorderColor = primary ? AccentGold : BorderInteractive;
+            b.BackColor = primary ? AccentGold : BgInteractive;
+            b.ForeColor = primary ? BgCanvas : TextPrimary;
             b.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
             return b;
         }
@@ -679,8 +681,8 @@ namespace FuryBenchSetup
             for (int i = 0; i < 5; i++)
             {
                 _pages[i].Visible = (i == idx);
-                _sideSteps[i].BackColor = (i == idx) ? BgCard : BgRecessed;
-                _sideSteps[i].ForeColor = (i == idx) ? Color.White : (i < idx ? Color.FromArgb(0x22, 0xC5, 0x5E) : TextMuted);
+                _sideSteps[i].BackColor = (i == idx) ? AccentGold : BgRecessed;
+                _sideSteps[i].ForeColor = (i == idx) ? BgCanvas : (i < idx ? AccentGold : TextMuted);
             }
 
             _btnBack.Visible = (idx > 0 && idx < 3);
@@ -713,7 +715,7 @@ namespace FuryBenchSetup
                 _btnNext.Text = "Concluir";
                 _btnNext.Enabled = true;
                 _lblFinishSummary.Text = string.IsNullOrEmpty(_installError)
-                    ? string.Format("O FURYBENCH PRO v5.0 foi instalado em:\r\n{0}\r\n\r\nUse os atalhos criados ou execute FURYBENCH.exe para iniciar a Central.", _opts.InstallDir)
+                    ? string.Format("O FURYBENCH PRO foi instalado em:\r\n{0}\r\n\r\nUse os atalhos criados ou execute FURYBENCH.exe para iniciar a Central.", _opts.InstallDir)
                     : string.Format("Instalacao encerrada com erro:\r\n{0}", _installError);
                 _chkLaunchNow.Visible = string.IsNullOrEmpty(_installError);
             }
