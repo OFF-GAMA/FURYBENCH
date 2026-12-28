@@ -16,9 +16,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("FURYBENCH PRO")]
 [assembly: AssemblyDescription("Suite Corporativa de Diagnostico, Telemetria de Hardware e Homologacao")]
 [assembly: AssemblyCompany("FURYBENCH PRO")]
-[assembly: AssemblyProduct("FURYBENCH PRO v5.0")]
-[assembly: AssemblyVersion("5.0.0.0")]
-[assembly: AssemblyFileVersion("5.0.0.0")]
+[assembly: AssemblyProduct("FURYBENCH PRO")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace FuryBenchApp
 {
@@ -28,6 +28,7 @@ namespace FuryBenchApp
         private static string _token;
         private static string _baseUrl;
         private static TelemetryService _telemetry;
+        private static NetworkService _network;
         private static KitService _kit;
         private static JobRunner _runner;
         private static HttpListener _listener;
@@ -92,6 +93,7 @@ namespace FuryBenchApp
             _token = GenerateSessionToken();
             _telemetry = new TelemetryService(_kitRoot);
             _telemetry.InitializeLiveCountersAsync();
+            _network = new NetworkService();
             _kit = new KitService(_kitRoot);
             _runner = new JobRunner(_kitRoot);
 
@@ -99,7 +101,7 @@ namespace FuryBenchApp
             {
                 if (!isSelfTest && !isServeOnly)
                 {
-                    MessageBox.Show("Nao foi possivel iniciar o servidor local do FURYBENCH PRO.", "FURYBENCH PRO v5.0", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("Nao foi possivel iniciar o servidor local do FURYBENCH PRO.", "FURYBENCH PRO", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 return 1;
             }
@@ -259,7 +261,7 @@ namespace FuryBenchApp
                     {
                         string html = ReadEmbeddedText("ui.index.html");
                         string bootScript = string.Format(
-                            "<script>window.__FURY_TOKEN__={0};window.__FURY_VERSION__=\"5.0\";</script>",
+                            "<script>window.__FURY_TOKEN__={0};</script>",
                             _json.Serialize(_token));
                         html = html.Replace("<!--FURY_BOOTSTRAP-->", bootScript);
                         WriteTextResponse(resp, 200, "text/html; charset=utf-8", html, false);
@@ -294,6 +296,27 @@ namespace FuryBenchApp
                     if (path == "/api/telemetry")
                     {
                         WriteJsonResponse(resp, 200, _telemetry.GetLiveSample(_runner));
+                        return;
+                    }
+                    if (path == "/api/inventory")
+                    {
+                        bool forceInv = string.Equals(req.QueryString["refresh"], "1", StringComparison.OrdinalIgnoreCase);
+                        WriteJsonResponse(resp, 200, _telemetry.GetDeepInventory(forceInv));
+                        return;
+                    }
+                    if (path == "/api/physical-sensors")
+                    {
+                        WriteJsonResponse(resp, 200, _telemetry.ProbePhysicalSensors(_runner));
+                        return;
+                    }
+                    if (path == "/api/network")
+                    {
+                        WriteJsonResponse(resp, 200, _network.GetNetworkSnapshot());
+                        return;
+                    }
+                    if (path == "/api/benchcheck")
+                    {
+                        WriteJsonResponse(resp, 200, _kit.LoadBenchChecklist());
                         return;
                     }
                     if (path == "/api/kit")
@@ -358,6 +381,16 @@ namespace FuryBenchApp
                         string url = GetBodyStr(body, "webhookUrl");
                         if (string.IsNullOrEmpty(url)) url = GetBodyStr(body, "WebhookUrl");
                         WriteJsonResponse(resp, 200, _kit.TestWebhook(url));
+                        return;
+                    }
+                    if (path == "/api/network/test")
+                    {
+                        WriteJsonResponse(resp, 200, _network.RunQualityTest());
+                        return;
+                    }
+                    if (path == "/api/benchcheck")
+                    {
+                        WriteJsonResponse(resp, 200, _kit.SaveBenchChecklist(body));
                         return;
                     }
                     if (path == "/api/job/start")
@@ -559,7 +592,7 @@ namespace FuryBenchApp
             {
                 _trayIcon.Icon = SystemIcons.Application;
             }
-            _trayIcon.Text = "FURYBENCH PRO v5.0";
+            _trayIcon.Text = "FURYBENCH PRO";
             _trayIcon.Visible = true;
 
             ContextMenuStrip menu = new ContextMenuStrip();
@@ -600,7 +633,7 @@ namespace FuryBenchApp
                 if (!Directory.Exists(_edgeProfileDir)) Directory.CreateDirectory(_edgeProfileDir);
 
                 string args = string.Format(
-                    "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1320,840 --no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2",
+                    "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1340,860 --no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2",
                     url, _edgeProfileDir);
 
                 try
@@ -650,7 +683,7 @@ namespace FuryBenchApp
                             balloonShown = true;
                             try
                             {
-                                _trayIcon.ShowBalloonTip(4000, "FURYBENCH PRO v5.0", "Ensaio em execucao em segundo plano. Clique no icone para reabrir o painel.", ToolTipIcon.Info);
+                                _trayIcon.ShowBalloonTip(4000, "FURYBENCH PRO", "Ensaio em execucao em segundo plano. Clique no icone para reabrir o painel.", ToolTipIcon.Info);
                             }
                             catch { }
                         }
@@ -742,6 +775,9 @@ namespace FuryBenchApp
                 // 2. Testa endpoints GET de API
                 Dictionary<string, object> sys = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/system"));
                 Dictionary<string, object> tel = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/telemetry"));
+                Dictionary<string, object> inv = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/inventory"));
+                Dictionary<string, object> net = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/network"));
+                Dictionary<string, object> bchk = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/benchcheck"));
                 Dictionary<string, object> kit = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/kit"));
                 Dictionary<string, object> cfg = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/config"));
                 Dictionary<string, object> rep = _json.Deserialize<Dictionary<string, object>>(HttpGetText(_baseUrl + "api/reports"));
@@ -760,8 +796,16 @@ namespace FuryBenchApp
                     throw new InvalidOperationException(string.Format("Esperado HTTP 200 em /api/ping autenticado, obtido {0}.", statusPing));
                 }
 
+                Dictionary<string, object> sysRam = sys["ram"] as Dictionary<string, object>;
+                Dictionary<string, object> invProd = inv["product"] as Dictionary<string, object>;
+                Dictionary<string, object> invMem = inv["memory"] as Dictionary<string, object>;
+                System.Collections.IList invMons = inv["monitors"] as System.Collections.IList;
+                System.Collections.IList invSlots = invMem != null ? (invMem["slots"] as System.Collections.IList) : null;
+                Dictionary<string, object> netPrimary = net["primary"] as Dictionary<string, object>;
+
                 Dictionary<string, object> summary = new Dictionary<string, object>();
                 summary["status"] = "APP_SELF_TEST_OK";
+                summary["product"] = "FURYBENCH PRO";
                 summary["baseUrl"] = _baseUrl;
                 summary["appMode"] = sys["appMode"];
                 summary["detectedStation"] = sys["detectedStation"];
@@ -769,7 +813,16 @@ namespace FuryBenchApp
                 summary["csrf403Verified"] = true;
                 summary["ping200Verified"] = true;
                 summary["cpuPct"] = tel["cpuPct"];
-                summary["ramPct"] = tel["ramPct"];
+                summary["cpuClockGhz"] = tel["cpuClockGhz"];
+                summary["ramInstalledGb"] = sysRam != null ? sysRam["installedGb"] : tel["ramInstalledGb"];
+                summary["ramUsableGb"] = sysRam != null ? sysRam["totalGb"] : tel["ramTotalGb"];
+                summary["ramUsedPct"] = tel["ramPct"];
+                summary["serviceTag"] = invProd != null ? invProd["serviceTag"] : "N/D";
+                summary["slotCount"] = invSlots != null ? invSlots.Count : 0;
+                summary["freeSlots"] = invMem != null ? invMem["freeSlots"] : 0;
+                summary["monitorCount"] = invMons != null ? invMons.Count : 0;
+                summary["netSpeedMbps"] = netPrimary != null ? netPrimary["speedMbps"] : 0;
+                summary["benchCheckSummary"] = bchk["summary"];
                 summary["toolsReady"] = kit["toolsReady"];
                 summary["heavyCount"] = kit["heavyCount"];
                 summary["configEffectivePath"] = cfg["effectivePath"];

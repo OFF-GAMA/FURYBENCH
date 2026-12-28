@@ -380,7 +380,7 @@ namespace FuryBenchApp
             {
                 ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
                 Dictionary<string, object> payload = new Dictionary<string, object>();
-                string msg = string.Format("[FURYBENCH PRO v5.0] Validacao de integracao Webhook confirmada na estacao {0}.", Environment.MachineName);
+                string msg = string.Format("[FURYBENCH PRO] Validacao de integracao Webhook confirmada na estacao {0}.", Environment.MachineName);
                 payload["content"] = msg;
                 payload["text"] = msg;
                 payload["evento"] = "teste_webhook";
@@ -468,6 +468,74 @@ namespace FuryBenchApp
                 if (bool.TryParse(v.ToString(), out b)) return b;
             }
             return false;
+        }
+
+        public static string GetBenchChecklistPath()
+        {
+            return Path.Combine(Path.GetTempPath(), "furybench_benchcheck.json");
+        }
+
+        public Dictionary<string, object> LoadBenchChecklist()
+        {
+            Dictionary<string, object> res = new Dictionary<string, object>();
+            res["cam"] = "pending";
+            res["mic"] = "pending";
+            res["audio"] = "pending";
+            res["screen"] = "pending";
+            res["kbd"] = "pending";
+            res["updatedAt"] = "";
+            res["summary"] = "0/5 itens validados";
+
+            string path = GetBenchChecklistPath();
+            if (File.Exists(path))
+            {
+                try
+                {
+                    string raw = File.ReadAllText(path, Encoding.UTF8);
+                    Dictionary<string, object> map = _json.Deserialize<Dictionary<string, object>>(raw);
+                    if (map != null)
+                    {
+                        foreach (string k in new string[] { "cam", "mic", "audio", "screen", "kbd", "updatedAt", "summary" })
+                        {
+                            string val = PickString(map, k, k);
+                            if (!string.IsNullOrEmpty(val)) res[k] = val;
+                        }
+                    }
+                }
+                catch { }
+            }
+            return res;
+        }
+
+        public Dictionary<string, object> SaveBenchChecklist(Dictionary<string, object> payload)
+        {
+            string[] keys = new string[] { "cam", "mic", "audio", "screen", "kbd" };
+            int done = 0;
+            int passed = 0;
+            int failed = 0;
+            Dictionary<string, object> disk = new Dictionary<string, object>();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string val = PickString(payload, keys[i], keys[i]).ToLowerInvariant();
+                if (val != "ok" && val != "fail") val = "pending";
+                disk[keys[i]] = val;
+                if (val != "pending") done++;
+                if (val == "ok") passed++;
+                if (val == "fail") failed++;
+            }
+            string nowStr = DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            string summary = string.Format("{0}/5 validados ({1} aprovados, {2} reprovados)", done, passed, failed);
+            disk["updatedAt"] = nowStr;
+            disk["summary"] = summary;
+
+            string path = GetBenchChecklistPath();
+            File.WriteAllText(path, FormatPrettyJson(disk), new UTF8Encoding(true));
+
+            Dictionary<string, object> res = new Dictionary<string, object>(disk);
+            res["ok"] = true;
+            res["savedPath"] = path;
+            res["message"] = "Checklist de bancada salvo e vinculado ao proximo laudo.";
+            return res;
         }
 
         private string FormatPrettyJson(Dictionary<string, object> dict)

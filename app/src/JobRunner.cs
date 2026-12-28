@@ -38,6 +38,9 @@ namespace FuryBenchApp
         private string _reportFile = "";
         private bool _dashboardReady;
         private double _lastTempC = -1.0;
+        private int _lastFanRpm = -1;
+        private double _lastCpuWatts = -1.0;
+        private double _lastGpuWatts = -1.0;
 
         public JobRunner(string kitRoot)
         {
@@ -52,6 +55,21 @@ namespace FuryBenchApp
         public double LastJobTempC
         {
             get { lock (_lock) { return _lastTempC; } }
+        }
+
+        public int LastJobFanRpm
+        {
+            get { lock (_lock) { return _lastFanRpm; } }
+        }
+
+        public double LastJobCpuWatts
+        {
+            get { lock (_lock) { return _lastCpuWatts; } }
+        }
+
+        public double LastJobGpuWatts
+        {
+            get { lock (_lock) { return _lastGpuWatts; } }
         }
 
         public Dictionary<string, object> StartBenchmark(Dictionary<string, object> p)
@@ -174,6 +192,9 @@ namespace FuryBenchApp
                 _reportFile = "";
                 _dashboardReady = false;
                 _lastTempC = -1.0;
+                _lastFanRpm = -1;
+                _lastCpuWatts = -1.0;
+                _lastGpuWatts = -1.0;
 
                 AppendLineLocked("sec", string.Format("Iniciando: {0}", title));
             }
@@ -381,7 +402,7 @@ namespace FuryBenchApp
                 }
 
                 // Captura arquivo HTML salvo
-                Match mRep = Regex.Match(line, @"Relatorio HTML Dark Mode salvo:\s*(.+)$", RegexOptions.IgnoreCase);
+                Match mRep = Regex.Match(line, @"Relatorio HTML[^:]*salvo:\s*(.+)$", RegexOptions.IgnoreCase);
                 if (mRep.Success)
                 {
                     string full = mRep.Groups[1].Value.Trim();
@@ -395,7 +416,7 @@ namespace FuryBenchApp
                     if (_progressPct < 98) _progressPct = 98;
                 }
 
-                // Captura temperatura reportada no log durante estresse/FurMark
+                // Captura temperatura, RPM e Watts reportados no log
                 Match mTemp = Regex.Match(line, @"(?:Temp:|Pico Termico Medido\s*:|Temperatura\s*Max[^:]*:)\s*([0-9]+(?:[.,][0-9])?)\s*(?:C|°C)", RegexOptions.IgnoreCase);
                 if (mTemp.Success)
                 {
@@ -405,6 +426,24 @@ namespace FuryBenchApp
                     {
                         _lastTempC = Math.Round(tc, 1);
                     }
+                }
+                Match mFan = Regex.Match(line, @"Fan:\s*(\d+)\s*RPM", RegexOptions.IgnoreCase);
+                if (mFan.Success)
+                {
+                    int rpm;
+                    if (int.TryParse(mFan.Groups[1].Value, out rpm) && rpm > 0) _lastFanRpm = rpm;
+                }
+                Match mCpuW = Regex.Match(line, @"CPU\s*([0-9]+(?:[.,][0-9])?)\s*W", RegexOptions.IgnoreCase);
+                if (mCpuW.Success)
+                {
+                    double cw;
+                    if (double.TryParse(mCpuW.Groups[1].Value.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out cw)) _lastCpuWatts = Math.Round(cw, 1);
+                }
+                Match mGpuW = Regex.Match(line, @"GPU\s*([0-9]+(?:[.,][0-9])?)\s*W", RegexOptions.IgnoreCase);
+                if (mGpuW.Success)
+                {
+                    double gw;
+                    if (double.TryParse(mGpuW.Groups[1].Value.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out gw)) _lastGpuWatts = Math.Round(gw, 1);
                 }
             }
         }
