@@ -408,7 +408,7 @@ Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, Sys
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="FURYBENCH PRO v5.0 — Central de Diagnostico e Homologacao Corporativa"
+        Title="FURYBENCH PRO — Central de Diagnostico e Homologacao Corporativa"
         Width="1160" Height="790" MinWidth="1020" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="#121316" Foreground="#F2F1EE" FontFamily="Segoe UI">
@@ -509,7 +509,7 @@ Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, Sys
             <TextBlock Text="FB" Foreground="#0B0B0C" FontFamily="Consolas" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="FURYBENCH PRO // v5.0" FontFamily="Consolas" FontWeight="Bold" FontSize="12" Foreground="#FFFFFF"/>
+            <TextBlock Text="FURYBENCH PRO" FontFamily="Consolas" FontWeight="Bold" FontSize="12" Foreground="#FFFFFF"/>
             <TextBlock Name="TxtDetectedBadge" Text="ESTACAO // ..." FontFamily="Consolas" FontSize="10" Foreground="#74AAFF"/>
           </StackPanel>
         </StackPanel>
@@ -1568,7 +1568,7 @@ $win.Add_KeyDown({
 
 function Run-FuryPrepAction([string]$Acao) {
     if (-not (Test-Path -LiteralPath $PrepScript)) {
-        [System.Windows.MessageBox]::Show($win, "Modulo scripts\preparar_kit.ps1 nao localizado.", "FURYBENCH PRO v5.0") | Out-Null
+        [System.Windows.MessageBox]::Show($win, "Modulo scripts\preparar_kit.ps1 nao localizado.", "FURYBENCH PRO") | Out-Null
         return
     }
     $prepArgs = New-Object System.Collections.Generic.List[string]
@@ -1588,7 +1588,7 @@ $BtnPrepararTudo.Add_Click({
     Run-FuryPrepAction -Acao "Tudo"
     & $syncUi
     if ($script:Kit.ToolsReady -and $script:Kit.CoreHeavyOk) {
-        [System.Windows.MessageBox]::Show($win, "Provisionamento concluido com sucesso.`nFerramentas e massa de dados ($($script:Kit.HeavyCount)/12 · $($script:Kit.HeavyGB) GB) verificadas.", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+        [System.Windows.MessageBox]::Show($win, "Provisionamento concluido com sucesso.`nFerramentas e massa de dados ($($script:Kit.HeavyCount)/12 · $($script:Kit.HeavyGB) GB) verificadas.", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
     }
 })
 
@@ -1597,7 +1597,7 @@ $BtnCopiarLocal.Add_Click({
         Run-FuryPrepAction -Acao "CopiarLocal"
         & $syncUi
     } catch {
-        [System.Windows.MessageBox]::Show($win, "Falha ao copiar arquivos para C:\TesteMaquinas_Local:`n$($_.Exception.Message)", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        [System.Windows.MessageBox]::Show($win, "Falha ao copiar arquivos para C:\TesteMaquinas_Local:`n$($_.Exception.Message)", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
     }
 })
 
@@ -1606,7 +1606,7 @@ $BtnElevarAdmin.Add_Click({
         Start-Process -FilePath "powershell.exe" -Verb RunAs -ArgumentList "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$SelfScript`""
         $win.Close()
     } catch {
-        [System.Windows.MessageBox]::Show("Elevacao para Administrador cancelada pelo operador.", "FURYBENCH PRO v5.0") | Out-Null
+        [System.Windows.MessageBox]::Show("Elevacao para Administrador cancelada pelo operador.", "FURYBENCH PRO") | Out-Null
     }
 })
 
@@ -1614,7 +1614,7 @@ $BtnDashboard.Add_Click({
     if (Test-Path -LiteralPath $DashboardHtml) {
         Start-Process $DashboardHtml
     } else {
-        $ans = [System.Windows.MessageBox]::Show("Nenhum dashboard foi gerado nesta pasta ate o momento.`n`nDeseja abrir o diretorio de relatorios?", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Information)
+        $ans = [System.Windows.MessageBox]::Show("Nenhum dashboard foi gerado nesta pasta ate o momento.`n`nDeseja abrir o diretorio de relatorios?", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Information)
         if ($ans -eq [System.Windows.MessageBoxResult]::Yes) {
             if (-not (Test-Path $ResDir)) { New-Item -ItemType Directory -Path $ResDir -Force | Out-Null }
             Start-Process explorer.exe -ArgumentList "`"$ResDir`""
@@ -1654,7 +1654,7 @@ $BtnPawnIo.Add_Click({
     try {
         Run-FuryPrepAction -Acao "PawnIO"
     } catch {
-        [System.Windows.MessageBox]::Show($win, "Falha ao executar PawnIO_setup.exe:`n$($_.Exception.Message)", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        [System.Windows.MessageBox]::Show($win, "Falha ao executar PawnIO_setup.exe:`n$($_.Exception.Message)", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
     }
     & $syncUi
 })
@@ -1662,14 +1662,14 @@ $BtnPawnIo.Add_Click({
 $BtnTestarHook.Add_Click({
     $url = $CfgWebhook.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($url)) {
-        [System.Windows.MessageBox]::Show($win, "Informe uma URL de Webhook antes de executar o teste.", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+        [System.Windows.MessageBox]::Show($win, "Informe uma URL de Webhook antes de executar o teste.", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
         return
     }
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $body = @{
-            content = "[FURYBENCH PRO v5.0] Validacao de integracao Webhook confirmada na estacao $env:COMPUTERNAME."
-            text    = "[FURYBENCH PRO v5.0] Validacao de integracao Webhook confirmada na estacao $env:COMPUTERNAME."
+            content = "[FURYBENCH PRO] Validacao de integracao Webhook confirmada na estacao $env:COMPUTERNAME."
+            text    = "[FURYBENCH PRO] Validacao de integracao Webhook confirmada na estacao $env:COMPUTERNAME."
             evento  = "teste_webhook"
             maquina = $env:COMPUTERNAME
         } | ConvertTo-Json -Depth 3
@@ -1694,7 +1694,7 @@ $BtnSalvarConfig.Add_Click({
     [System.IO.File]::WriteAllText($ConfigFile, $json, $utf8Bom)
     $script:Cfg = [pscustomobject]$newCfg
     Refresh-FuryHubBadges
-    [System.Windows.MessageBox]::Show($win, "Configuracoes salvas em scripts\furybench_config.json.", "FURYBENCH PRO v5.0", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+    [System.Windows.MessageBox]::Show($win, "Configuracoes salvas em scripts\furybench_config.json.", "FURYBENCH PRO", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
 })
 
 function Add-FuryCommonArgs {

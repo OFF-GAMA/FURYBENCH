@@ -134,9 +134,9 @@ $BenchStartTime = Get-Date
 try { Clear-Host } catch { }
 Write-Host "============================================================================" -ForegroundColor Cyan
 if ($SomenteAuditoria) {
-    Write-Host ("  FURYBENCH PRO v5.0 | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO | {0} | MODO RAIO-X (~5 SEGUNDOS)" -f $TipoEstacao.ToUpper()) -ForegroundColor White
 } else {
-    Write-Host ("  FURYBENCH PRO v5.0 | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
+    Write-Host ("  FURYBENCH PRO | {0} | MODO {1} (~{2} MIN)" -f $TipoEstacao.ToUpper(), $Modo.ToUpper(), $DuracaoMinutos) -ForegroundColor White
 }
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Info ("Pasta do Kit : " + $KitRoot)
@@ -4298,6 +4298,13 @@ function Initialize-ThermalMonitor {
         PeakOverallC   = -1.0
         PeakComponent  = "-"
         PeakPhase      = "-"
+        LastFanRpm     = -1
+        MaxFanRpm      = -1
+        LastCpuWatts   = -1.0
+        MaxCpuWatts    = -1.0
+        LastGpuWatts   = -1.0
+        MaxGpuWatts    = -1.0
+        LastClockMhz   = -1.0
         IsAdmin        = $IsAdmin
     }
 
@@ -4325,6 +4332,7 @@ function Initialize-ThermalMonitor {
             $comp.IsGpuEnabled = $true
             $comp.IsMotherboardEnabled = $true
             $comp.IsStorageEnabled = $true
+            $comp.IsControllerEnabled = $true
             $comp.Open()
             $state.LhmComputer = $comp
             $state.LhmAvailable = $true
@@ -4376,6 +4384,10 @@ function Sample-ThermalSnapshot {
     $gpuPref = -1.0; $gpuAny = -1.0
     $ssdTemp = -1.0
     $mbTemp  = -1.0
+    $fanMax  = -1
+    $cpuWatt = -1.0
+    $gpuWatt = -1.0
+    $clkMax  = -1.0
 
     if ($State -and $State.LhmAvailable -and $State.LhmComputer -ne $null) {
         try {
@@ -4392,12 +4404,33 @@ function Sample-ThermalSnapshot {
                     $ndType = [string]$nd.HardwareType
                     $effType = if ($ndType -eq 'SuperIO' -or $ndType -eq 'EmbeddedController' -or $ndType -eq 'Motherboard') { 'Motherboard' } else { $hwType }
                     foreach ($s in $nd.Sensors) {
-                        if ([string]$s.SensorType -ne 'Temperature') { continue }
                         if ($s.Value -eq $null) { continue }
+                        $sTypeStr = [string]$s.SensorType
                         $sName = [string]$s.Name
-                        if ($sName -match 'Distance to TjMax|Thermal Margin|Critical|TjMax') { continue }
                         $v = [double]$s.Value
-                        if ([double]::IsNaN($v) -or $v -lt 15.0 -or $v -gt 125.0) { continue }
+                        if ([double]::IsNaN($v)) { continue }
+
+                        if ($sTypeStr -eq 'Fan' -and $v -gt 0.0) {
+                            $rpm = [int][Math]::Round($v, 0)
+                            if ($rpm -gt $fanMax) { $fanMax = $rpm }
+                            continue
+                        }
+                        if ($sTypeStr -eq 'Power' -and $v -ge 0.0) {
+                            if ($effType -eq 'Cpu') {
+                                if ($sName -match 'Package|Total' -or $cpuWatt -lt 0) { $cpuWatt = [Math]::Round($v, 1) }
+                            } elseif ($effType -in @('GpuNvidia', 'GpuAmd', 'GpuIntel')) {
+                                if ($v -gt $gpuWatt) { $gpuWatt = [Math]::Round($v, 1) }
+                            }
+                            continue
+                        }
+                        if ($sTypeStr -eq 'Clock' -and $effType -eq 'Cpu' -and $v -gt 50.0) {
+                            if ($v -gt $clkMax) { $clkMax = [Math]::Round($v, 0) }
+                            continue
+                        }
+
+                        if ($sTypeStr -ne 'Temperature') { continue }
+                        if ($sName -match 'Distance to TjMax|Thermal Margin|Critical|TjMax') { continue }
+                        if ($v -lt 15.0 -or $v -gt 125.0) { continue }
 
                         if ($effType -eq 'Cpu') {
                             if ($v -gt $cpuAny) { $cpuAny = $v }
@@ -4422,6 +4455,12 @@ function Sample-ThermalSnapshot {
                 }
             }
         } catch { }
+    }
+    if ($State) {
+        if ($fanMax -gt 0) { $State.LastFanRpm = $fanMax; if ($fanMax -gt $State.MaxFanRpm) { $State.MaxFanRpm = $fanMax } }
+        if ($cpuWatt -ge 0.0) { $State.LastCpuWatts = $cpuWatt; if ($cpuWatt -gt $State.MaxCpuWatts) { $State.MaxCpuWatts = $cpuWatt } }
+        if ($gpuWatt -ge 0.0) { $State.LastGpuWatts = $gpuWatt; if ($gpuWatt -gt $State.MaxGpuWatts) { $State.MaxGpuWatts = $gpuWatt } }
+        if ($clkMax -gt 0.0) { $State.LastClockMhz = $clkMax }
     }
 
     $cpuC  = if ($cpuPref -ge 15.0) { [Math]::Round($cpuPref, 1) } elseif ($cpuAny -ge 15.0) { [Math]::Round($cpuAny, 1) } else { -1.0 }
@@ -4580,6 +4619,10 @@ function Get-ThermalSummary {
         SourcesLabel       = $sourcesTxt
         LhmNotes           = if ($State) { $State.LhmNotes } else { "" }
         PawnIoInstalled    = if ($State) { [bool]$State.PawnIoInstalled } else { $false }
+        MaxFanRpm          = if ($State) { $State.MaxFanRpm } else { -1 }
+        MaxCpuWatts        = if ($State) { $State.MaxCpuWatts } else { -1.0 }
+        MaxGpuWatts        = if ($State) { $State.MaxGpuWatts } else { -1.0 }
+        LastClockMhz       = if ($State) { $State.LastClockMhz } else { -1.0 }
         StressSamples      = if ($State) { $State.StressSamples } else { @() }
     }
 }
@@ -4588,6 +4631,306 @@ function Close-ThermalMonitor($State) {
     if ($State -and $State.LhmComputer -ne $null) {
         try { $State.LhmComputer.Close() } catch { }
         $State.LhmComputer = $null
+    }
+}
+
+# =============================================================================
+# INVENTARIO PROFUNDO (TI/GLPI), SLOTS RAM, EDID, DRIVERS, REDE/WIFI & BANCADA
+# =============================================================================
+function Get-DeepInventoryAndNetwork {
+    param([string]$GatewayIpGuess = "")
+
+    $vendor = "N/D"; $model = "Estacao Windows"; $serviceTag = "N/D"; $uuid = "N/D"
+    try {
+        $csp = Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop | Select-Object -First 1
+        if ($csp) {
+            if ($csp.Vendor) { $vendor = [string]$csp.Vendor.Trim() }
+            if ($csp.Name) { $model = [string]$csp.Name.Trim() }
+            if ($csp.IdentifyingNumber) { $serviceTag = [string]$csp.IdentifyingNumber.Trim() }
+            if ($csp.UUID) { $uuid = [string]$csp.UUID.Trim() }
+        }
+    } catch { }
+
+    $biosVer = "N/D"; $biosDateStr = "N/D"; $biosAgeYears = 0.0; $biosOutdated = $false
+    try {
+        $bio = Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop | Select-Object -First 1
+        if ($bio) {
+            if ($bio.SMBIOSBIOSVersion) { $biosVer = [string]$bio.SMBIOSBIOSVersion.Trim() }
+            if (($serviceTag -eq "N/D" -or [string]::IsNullOrWhiteSpace($serviceTag)) -and $bio.SerialNumber) { $serviceTag = [string]$bio.SerialNumber.Trim() }
+            if ($bio.ReleaseDate -is [datetime]) {
+                $biosDateStr = $bio.ReleaseDate.ToString("dd/MM/yyyy")
+                $biosAgeYears = [Math]::Max(0.0, [Math]::Round(((Get-Date) - $bio.ReleaseDate).TotalDays / 365.25, 1))
+                $biosOutdated = ($biosAgeYears -gt 2.0)
+            }
+        }
+    } catch { }
+
+    $boardName = "Placa-Mae"; $boardSerial = "N/D"
+    try {
+        $bb = Get-CimInstance -ClassName Win32_BaseBoard -ErrorAction Stop | Select-Object -First 1
+        if ($bb) {
+            $boardName = ("$($bb.Manufacturer) $($bb.Product) $(if($bb.Version){"Rev $($bb.Version)"})" -replace '\s+', ' ').Trim()
+            if ($bb.SerialNumber) { $boardSerial = [string]$bb.SerialNumber.Trim() }
+        }
+    } catch { }
+
+    # Mapa Slot-a-Slot de RAM
+    $totalSlots = 0; $maxCapGb = 0.0; $installedGb = 0.0
+    try {
+        $arrs = @(Get-CimInstance -ClassName Win32_PhysicalMemoryArray -ErrorAction Stop)
+        foreach ($ar in $arrs) {
+            if ($ar.MemoryDevices) { $totalSlots += [int]$ar.MemoryDevices }
+            $ck = if ($ar.MaxCapacityEx -and $ar.MaxCapacityEx -gt 0) { [double]$ar.MaxCapacityEx } elseif ($ar.MaxCapacity) { [double]$ar.MaxCapacity } else { 0.0 }
+            if ($ck -gt 0) { $maxCapGb += [Math]::Round($ck / 1MB, 0) }
+        }
+    } catch { }
+
+    $ramTypeMap = @{ 20="DDR"; 21="DDR2"; 24="DDR3"; 26="DDR4"; 29="DDR4"; 30="LPDDR4"; 34="DDR5"; 35="LPDDR5" }
+    $ramSlotsList = New-Object System.Collections.Generic.List[object]
+    $occupiedSlots = 0
+    try {
+        $mems = @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)
+        foreach ($m in $mems) {
+            $occupiedSlots++
+            $gb = [Math]::Round([double]$m.Capacity / 1GB, 1)
+            $installedGb += $gb
+            $code = if ($m.SMBIOSMemoryType -and $m.SMBIOSMemoryType -ne 0) { [int]$m.SMBIOSMemoryType } else { [int]$m.MemoryType }
+            $tp = if ($ramTypeMap.ContainsKey($code)) { $ramTypeMap[$code] } else { "RAM" }
+            $spd = if ($m.ConfiguredClockSpeed -gt 0) { [int]$m.ConfiguredClockSpeed } else { [int]$m.Speed }
+            $rawMfg = if ($m.Manufacturer) { ([string]$m.Manufacturer).Trim() } else { "N/D" }
+            $upM = $rawMfg.ToUpperInvariant()
+            $mfgClean = if ($upM -match 'SAMSUNG|80CE|CE00') { "Samsung" } elseif ($upM -match 'HYNIX|80AD|AD00') { "SK Hynix" } elseif ($upM -match 'MICRON|802C|2C00') { "Micron" } elseif ($upM -match 'KINGSTON|0198|9801') { "Kingston" } elseif ($upM -match 'ADATA|04CB|CB04') { "ADATA" } elseif ($upM -match 'CRUCIAL|859B|9B85') { "Crucial" } elseif ($upM -match 'CORSAIR|029E|9E02') { "Corsair" } else { $rawMfg }
+            $ramSlotsList.Add([PSCustomObject]@{
+                Occupied     = $true
+                Locator      = if ($m.DeviceLocator) { [string]$m.DeviceLocator.Trim() } else { "DIMM$occupiedSlots" }
+                CapacityGB   = $gb
+                Type         = $tp
+                SpeedMhz     = $spd
+                Manufacturer = $mfgClean
+                PartNumber   = if ($m.PartNumber) { [string]$m.PartNumber.Trim() } else { "N/D" }
+                SerialNumber = if ($m.SerialNumber) { [string]$m.SerialNumber.Trim() } else { "N/D" }
+            })
+        }
+    } catch { }
+    if ($totalSlots -lt $occupiedSlots) { $totalSlots = $occupiedSlots }
+    $freeSlots = [Math]::Max(0, $totalSlots - $occupiedSlots)
+    for ($fs = 1; $fs -le $freeSlots; $fs++) {
+        $ramSlotsList.Add([PSCustomObject]@{
+            Occupied     = $false
+            Locator      = "SLOT $($occupiedSlots + $fs) (LIVRE)"
+            CapacityGB   = 0.0
+            Type         = if ($ramSlotsList.Count -gt 0) { $ramSlotsList[0].Type } else { "RAM" }
+            SpeedMhz     = 0
+            Manufacturer = "-"
+            PartNumber   = "Disponivel para Upgrade"
+            SerialNumber = "-"
+        })
+    }
+
+    # Monitores EDID + Resolucao
+    $scrRes = New-Object System.Collections.Generic.List[string]
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+        foreach ($sc in [System.Windows.Forms.Screen]::AllScreens) {
+            $scrRes.Add("$($sc.Bounds.Width) x $($sc.Bounds.Height)")
+        }
+    } catch { }
+
+    $edidMap = @{ DEL="Dell"; GSM="LG"; SAM="Samsung"; HWP="HP"; LEN="Lenovo"; AOC="AOC"; ACR="Acer"; BNQ="BenQ"; PHL="Philips"; AUS="ASUS"; MSI="MSI" }
+    $monitorsList = New-Object System.Collections.Generic.List[object]
+    try {
+        $wMons = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction Stop)
+        $mIdx = 0
+        foreach ($wm in $wMons) {
+            $pnpCode = (([char[]]($wm.ManufacturerName | Where-Object { $_ -ge 32 -and $_ -le 126 })) -join '').Trim()
+            $modTxt  = (([char[]]($wm.UserFriendlyName | Where-Object { $_ -ge 32 -and $_ -le 126 })) -join '').Trim()
+            $serTxt  = (([char[]]($wm.SerialNumberID | Where-Object { $_ -ge 32 -and $_ -le 126 })) -join '').Trim()
+            $mfgTxt  = if ($edidMap.ContainsKey($pnpCode.ToUpper())) { $edidMap[$pnpCode.ToUpper()] } elseif ($pnpCode) { $pnpCode } else { "Generico" }
+            $resTxt  = if ($mIdx -lt $scrRes.Count) { $scrRes[$mIdx] } elseif ($scrRes.Count -gt 0) { $scrRes[0] } else { "N/D" }
+            $monitorsList.Add([PSCustomObject]@{
+                Manufacturer = $mfgTxt
+                Model        = if ($modTxt) { $modTxt } else { "Monitor PnP" }
+                SerialNumber = if ($serTxt) { $serTxt } else { "N/D" }
+                Resolution   = $resTxt
+            })
+            $mIdx++
+        }
+    } catch { }
+
+    # Erros Gerenciador de Dispositivos
+    $pnpErrList = New-Object System.Collections.Generic.List[object]
+    try {
+        $errs = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "ConfigManagerErrorCode != 0" -ErrorAction Stop)
+        foreach ($pe in $errs) {
+            $pnpErrList.Add([PSCustomObject]@{
+                Name      = if ($pe.Name) { [string]$pe.Name.Trim() } else { "Dispositivo" }
+                ErrorCode = [int]$pe.ConfigManagerErrorCode
+            })
+        }
+    } catch { }
+
+    # Ficha Rede / MAC / DNS / VPN / Proxy + Wi-Fi + Ping Jitter rapido
+    $macPrincipal = "N/D"; $ipv4Principal = "N/D"; $gwFinal = $GatewayIpGuess; $dnsPrincipal = "N/D"
+    $vpnList = New-Object System.Collections.Generic.List[string]
+    $proxySummary = "Conexao Direta (Sem Proxy)"
+    try {
+        $allNics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+        foreach ($ni in $allNics) {
+            $comb = "$($ni.Name) $($ni.Description)"
+            if ($comb -match 'Forti|AnyConnect|Cisco|GlobalProtect|PAN-GP|OpenVPN|WireGuard|NordLynx|Tailscale|ZeroTier|TAP-Windows|Wintun|Pulse Secure|Check Point|\bVPN\b') {
+                $vSt = if ($ni.OperationalStatus -eq 'Up') { "Conectada" } else { "Instalada" }
+                $vpnList.Add("$($ni.Name) ($vSt)")
+            }
+            if ($ni.OperationalStatus -eq 'Up' -and $ni.NetworkInterfaceType -notin @('Loopback','Tunnel') -and $ni.Description -notmatch 'Hyper-V|Virtual|VMware|VirtualBox|vEthernet|Loopback|Bluetooth') {
+                $ipProps = $ni.GetIPProperties()
+                $hasGw = $false
+                foreach ($ga in $ipProps.GatewayAddresses) {
+                    if ($ga.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $ga.Address.ToString() -ne '0.0.0.0') {
+                        $hasGw = $true
+                        if ([string]::IsNullOrWhiteSpace($gwFinal)) { $gwFinal = $ga.Address.ToString() }
+                        break
+                    }
+                }
+                if ($macPrincipal -eq "N/D" -or $hasGw) {
+                    $macBytes = $ni.GetPhysicalAddress().GetAddressBytes()
+                    if ($macBytes -and $macBytes.Length -gt 0) {
+                        $macPrincipal = ($macBytes | ForEach-Object { $_.ToString("X2") }) -join ":"
+                    }
+                    $u4 = $ipProps.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | Select-Object -First 1
+                    if ($u4) { $ipv4Principal = $u4.Address.ToString() }
+                    $d4 = @($ipProps.DnsAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | ForEach-Object { $_.ToString() })
+                    if ($d4.Count -gt 0) { $dnsPrincipal = $d4 -join ", " }
+                }
+            }
+        }
+    } catch { }
+    try {
+        $inet = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue
+        if ($inet) {
+            if ($inet.ProxyEnable -eq 1 -and $inet.ProxyServer) { $proxySummary = "Manual: $($inet.ProxyServer)" }
+            elseif ($inet.AutoConfigURL) { $proxySummary = "Script PAC: $($inet.AutoConfigURL)" }
+        }
+    } catch { }
+    $vpnResumo = if ($vpnList.Count -gt 0) { $vpnList -join " | " } else { "Nenhuma" }
+
+    # Auditoria Wi-Fi rapida
+    $wifiResumo = "Somente Cabeada (Sem Wi-Fi)"
+    $wifiBandAlert = $false
+    try {
+        $wlanTxt = (& netsh.exe wlan show interfaces 2>$null) -join "`n"
+        if ($wlanTxt -and $wlanTxt -notmatch 'nenhuma interface sem fio|no wireless interface') {
+            if ($wlanTxt -match '(?:State|Estado)\s*:\s*(conectado|connected)') {
+                $wSsid = if ($wlanTxt -match '(?m)^\s*SSID\s*:\s*(.+)$') { $Matches[1].Trim() } else { "-" }
+                $wChan = if ($wlanTxt -match '(?m)^\s*(?:Channel|Canal)\s*:\s*(\d+)') { [int]$Matches[1] } else { 0 }
+                $wSig  = if ($wlanTxt -match '(?m)^\s*(?:Signal|Sinal)\s*:\s*(\d+)%') { "$($Matches[1])%" } else { "N/D" }
+                $wBand = if ($wChan -ge 1 -and $wChan -le 14) { $wifiBandAlert = $true; "2,4 GHz" } elseif ($wChan -ge 32) { "5 GHz" } else { "N/D" }
+                $wifiResumo = "$wSsid ($wBand · Canal $wChan · Sinal $wSig)"
+            } else {
+                $wifiResumo = "Wi-Fi presente (Desconectado)"
+            }
+        }
+    } catch { }
+
+    # Qualidade de Rede (Jitter e Perda rapidos)
+    function Invoke-QuickPing([string]$targetHost, [int]$cnt = 4) {
+        $rtts = New-Object System.Collections.Generic.List[double]
+        $fails = 0
+        if ([string]::IsNullOrWhiteSpace($targetHost)) {
+            return [PSCustomObject]@{ AvgMs = -1.0; JitterMs = 0.0; LossPct = 100.0; Ok = $false }
+        }
+        $pg = New-Object System.Net.NetworkInformation.Ping
+        try {
+            for ($i = 0; $i -lt $cnt; $i++) {
+                try {
+                    $rp = $pg.Send($targetHost, 500)
+                    if ($rp.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) { $rtts.Add([double]$rp.RoundtripTime) }
+                    else { $fails++ }
+                } catch { $fails++ }
+                if ($rtts.Count -eq 0 -and $fails -ge 2) { break }
+            }
+        } finally { $pg.Dispose() }
+        $tot = $rtts.Count + $fails
+        $loss = if ($tot -gt 0) { [Math]::Round(($fails / [double]$tot) * 100.0, 1) } else { 100.0 }
+        $avg = -1.0; $jit = 0.0
+        if ($rtts.Count -gt 0) {
+            $avg = [Math]::Round(($rtts | Measure-Object -Average).Average, 1)
+            if ($rtts.Count -ge 2) {
+                $df = 0.0
+                for ($k = 1; $k -lt $rtts.Count; $k++) { $df += [Math]::Abs($rtts[$k] - $rtts[$k - 1]) }
+                $jit = [Math]::Round($df / ($rtts.Count - 1), 1)
+            }
+        }
+        return [PSCustomObject]@{ AvgMs = $avg; JitterMs = $jit; LossPct = $loss; Ok = ($rtts.Count -gt 0) }
+    }
+
+    $gwQ  = Invoke-QuickPing $gwFinal 4
+    $extTarget = "1.1.1.1"
+    $extQ = Invoke-QuickPing $extTarget 4
+    if (-not $extQ.Ok) {
+        $extQ2 = Invoke-QuickPing "8.8.8.8" 2
+        if ($extQ2.Ok) { $extTarget = "8.8.8.8"; $extQ = $extQ2 }
+    }
+    $dnsMs = -1.0
+    if ($extQ.Ok) {
+        try {
+            $swD = [System.Diagnostics.Stopwatch]::StartNew()
+            $null = [System.Net.Dns]::GetHostEntry("www.microsoft.com")
+            $swD.Stop()
+            $dnsMs = [Math]::Round($swD.Elapsed.TotalMilliseconds, 1)
+        } catch { }
+    }
+
+    # Checklist Bancada Perifericos (%TEMP%\furybench_benchcheck.json)
+    $benchSummary = "Nao preenchido no app"
+    $benchMap = $null
+    $benchPath = Join-Path $env:TEMP "furybench_benchcheck.json"
+    if (Test-Path -LiteralPath $benchPath) {
+        try {
+            $bj = Get-Content -LiteralPath $benchPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($bj -and $bj.summary) {
+                $benchSummary = [string]$bj.summary
+                $benchMap = $bj
+            }
+        } catch { }
+    }
+
+    return [PSCustomObject]@{
+        Vendor          = $vendor
+        Model           = $model
+        ServiceTag      = $serviceTag
+        UUID            = $uuid
+        BoardName       = $boardName
+        BoardSerial     = $boardSerial
+        BiosVersion     = $biosVer
+        BiosDate        = $biosDateStr
+        BiosAgeYears    = $biosAgeYears
+        BiosOutdated    = $biosOutdated
+        RamInstalledGB  = [Math]::Round($installedGb, 1)
+        RamOccupiedSlots = $occupiedSlots
+        RamTotalSlots   = $totalSlots
+        RamFreeSlots    = $freeSlots
+        RamMaxCapGB     = $maxCapGb
+        RamSlots        = $ramSlotsList.ToArray()
+        Monitors        = $monitorsList.ToArray()
+        PnpErrors       = $pnpErrList.ToArray()
+        MacPrincipal    = $macPrincipal
+        Ipv4Principal   = $ipv4Principal
+        GatewayIp       = if ($gwFinal) { $gwFinal } else { "N/D" }
+        DnsPrincipal    = $dnsPrincipal
+        VpnResumo       = $vpnResumo
+        ProxySummary    = $proxySummary
+        WifiResumo      = $wifiResumo
+        WifiBandAlert   = $wifiBandAlert
+        GwPingAvgMs     = $gwQ.AvgMs
+        GwJitterMs      = $gwQ.JitterMs
+        GwLossPct       = $gwQ.LossPct
+        ExtTarget       = $extTarget
+        ExtPingAvgMs    = $extQ.AvgMs
+        ExtJitterMs     = $extQ.JitterMs
+        ExtLossPct      = $extQ.LossPct
+        DnsLookupMs     = $dnsMs
+        BenchSummary    = $benchSummary
+        BenchData       = $benchMap
     }
 }
 
@@ -4892,7 +5235,7 @@ function Get-CorporateComplianceAudit {
 }
 
 # =============================================================================
-# CSV RETRY + CONSOLIDACAO PASTA CENTRAL DE REDE + NOTIFICACAO WEBHOOK (v3.0)
+# CSV RETRY + CONSOLIDACAO PASTA CENTRAL DE REDE + NOTIFICACAO WEBHOOK
 # =============================================================================
 function Append-FuryCsvRow {
     param(
@@ -4969,7 +5312,7 @@ function Send-FuryWebhookNotification {
         $payloadObj = $null
         if ($WebhookUrl -match 'discord(?:app)?\.com/api/webhooks') {
             $payloadObj = @{
-                username = "FURYBENCH PRO v5.0"
+                username = "FURYBENCH PRO"
                 embeds   = @(@{
                     title       = "[$sevLabel] FURYBENCH PRO - $Hostname ($TipoEstacao / $ModoExecucao)"
                     description = $WinHealth.Summary
@@ -4990,7 +5333,7 @@ function Send-FuryWebhookNotification {
                 "@context"   = "http://schema.org/extensions"
                 themeColor   = $colorHex
                 summary      = "FURYBENCH [$sevLabel] $Hostname"
-                title        = "FURYBENCH PRO v5.0 [$sevLabel] - $Hostname$metaStr"
+                title        = "FURYBENCH PRO [$sevLabel] - $Hostname$metaStr"
                 text         = $msgSummary
                 sections     = @(@{
                     facts = @(
@@ -5004,7 +5347,7 @@ function Send-FuryWebhookNotification {
             }
         } else {
             $payloadObj = @{
-                source        = "FURYBENCH PRO v5.0"
+                source        = "FURYBENCH PRO"
                 severity      = $sevLabel
                 timestamp     = (Get-Date).ToString("o")
                 hostname      = $Hostname
@@ -5171,6 +5514,11 @@ function Update-FuryBenchDashboard {
             Antivirus_Resumo    = Get-Col $parts 'Antivirus_Resumo' 'N/D'
             Rede_Link           = Get-Col $parts 'Rede_Link' 'N/D'
             Startup_Qtd         = [int](Parse-InvNum (Get-Col $parts 'Startup_Qtd' '0') 0)
+            Service_Tag         = Get-Col $parts 'Service_Tag' ''
+            RAM_Slots_Livres    = [int](Parse-InvNum (Get-Col $parts 'RAM_Slots_Livres' '0') 0)
+            WiFi_Resumo         = Get-Col $parts 'WiFi_Resumo' ''
+            Rede_Jitter_ms      = [double](Parse-InvNum (Get-Col $parts 'Rede_Jitter_ms' '-1') -1)
+            Bancada_Resumo      = Get-Col $parts 'Bancada_Resumo' ''
         })
     }
 
@@ -5186,54 +5534,64 @@ function Update-FuryBenchDashboard {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v5.0 — Painel Consolidado da Frota</title>
+<title>FURYBENCH PRO — Painel Consolidado da Frota</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 24px; }
-  .wrap { max-width: 1380px; margin: 0 auto; }
-  .mono { font-family: 'Consolas', 'Cascadia Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: .09em; }
-  .header { background: #101014; border: 1px solid rgba(242,241,238,0.16); padding: 20px 24px; border-radius: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-  .header h1 { margin: 0 0 6px 0; font-size: 22px; color: #FFFFFF; font-weight: 600; letter-spacing: -0.02em; }
-  .header .sub { color: #9B9A9A; font-size: 12.5px; }
-  .pill { display: inline-block; padding: 4px 10px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; border: 1px solid #2D81FF; background: #060607; color: #74AAFF; margin-bottom: 8px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 1px; background: rgba(242,241,238,0.16); border: 1px solid rgba(242,241,238,0.16); margin-bottom: 16px; }
-  .kpi { background: #101014; border: none; border-radius: 0; padding: 16px 18px; }
-  .kpi-lbl { font-family: 'Consolas', monospace; font-size: 10px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; }
-  .kpi-val { font-size: 25px; font-weight: 700; margin: 6px 0 3px 0; color: #FFFFFF; }
-  .kpi-sub { font-size: 12px; color: #9B9A9A; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 16px; margin-bottom: 16px; }
-  .card { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 18px 20px; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 12.5px; text-transform: uppercase; letter-spacing: .09em; color: #FFFFFF; border-bottom: 1px solid rgba(242,241,238,0.16); padding-bottom: 9px; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: rgba(7,22,16,0.65); }
+  ::-webkit-scrollbar-thumb { background: rgba(62,107,85,0.65); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(232,193,90,0.65); }
+  .cursor-glow { position: fixed; top: 0; left: 0; width: 520px; height: 520px; margin-left: -260px; margin-top: -260px; border-radius: 50%; pointer-events: none; z-index: 0; opacity: 0; background: radial-gradient(circle, rgba(232,193,90,0.13) 0%, rgba(233,247,217,0.055) 28%, rgba(62,107,85,0.04) 52%, rgba(11,31,23,0) 74%); filter: blur(28px); transform: translate3d(-999px,-999px,0); transition: opacity .45s ease; will-change: transform, opacity; }
+  .cursor-glow.is-active { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .cursor-glow { display: none !important; } }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: linear-gradient(145deg, #071610 0%, #0B1F17 48%, #102B20 100%) fixed; color: #CCE3BA; margin: 0; padding: 22px; }
+  .wrap { max-width: 1380px; margin: 0 auto; position: relative; z-index: 1; }
+  .mono { font-family: 'Consolas', 'Cascadia Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
+  .header { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px) saturate(160%); -webkit-backdrop-filter: blur(12px) saturate(160%); border: 1px solid rgba(62,107,85,0.48); padding: 18px 22px; border-radius: 14px; box-shadow: 0 12px 32px rgba(4,12,9,0.52); display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  .header h1 { margin: 0 0 5px 0; font-size: 21px; color: #E9F7D9; font-weight: 800; letter-spacing: -0.01em; }
+  .header .sub { color: #89AE9A; font-size: 12.5px; }
+  .pill { display: inline-block; padding: 4px 11px; border-radius: 999px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border: 1px solid rgba(232,193,90,0.45); background: rgba(232,193,90,0.14); color: #E8C15A; margin-bottom: 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px); border: 1px solid rgba(62,107,85,0.48); border-radius: 14px; padding: 15px 17px; box-shadow: 0 10px 26px rgba(4,12,9,0.44); }
+  .kpi-lbl { font-family: 'Consolas', monospace; font-size: 11px; color: #89AE9A; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+  .kpi-val { font-size: 24px; font-weight: 800; margin: 5px 0 3px 0; color: #E9F7D9; }
+  .kpi-sub { font-size: 12px; color: #89AE9A; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .card { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px) saturate(160%); -webkit-backdrop-filter: blur(12px) saturate(160%); border: 1px solid rgba(62,107,85,0.48); border-radius: 14px; box-shadow: 0 12px 32px rgba(4,12,9,0.46); padding: 16px 18px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color: #E9F7D9; border-bottom: 1px solid rgba(62,107,85,0.44); padding-bottom: 8px; }
   .bar-row { margin-bottom: 11px; }
-  .bar-meta { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; gap: 8px; }
-  .bar-track { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; height: 9px; overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 0; transition: width .2s ease; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px; }
-  input[type="text"], select { background: #121316; color: #FFFFFF; border: 1px solid rgba(242,241,238,0.28); border-radius: 0; padding: 8px 11px; font-size: 12.5px; outline: none; }
-  input[type="text"]:focus, select:focus { border-color: #74AAFF; }
+  .bar-meta { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; gap: 8px; color: #E9F7D9; }
+  .bar-track { background: rgba(7,22,16,0.82); border: 1px solid rgba(62,107,85,0.45); border-radius: 999px; height: 9px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .2s ease; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; background: rgba(7,22,16,0.74); border: 1px solid rgba(62,107,85,0.45); border-radius: 12px; padding: 11px; }
+  input[type="text"], select { background: rgba(7,22,16,0.86); color: #E9F7D9; border: 1px solid rgba(240,246,238,0.30); border-radius: 9px; padding: 8px 11px; font-size: 12.5px; outline: none; }
+  input[type="text"]::placeholder { color: #89AE9A; }
+  input[type="text"]:focus, select:focus { border-color: #E8C15A; background: #0B1F17; }
+  select option { background: #0B1F17; color: #E9F7D9; }
   input[type="text"] { min-width: 240px; flex: 1; }
-  .btn-pill { background: #121316; color: #F2F1EE; border: 1px solid rgba(242,241,238,0.28); border-radius: 0; padding: 7px 12px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
-  .btn-pill:hover { border-color: #FFFFFF; }
-  .btn-pill.active { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
-  .table-wrap { overflow-x: auto; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: #F2F1EE; }
-  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(242,241,238,0.12); vertical-align: top; }
-  th { background: #060607; color: #9B9A9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; user-select: none; white-space: nowrap; }
-  th:hover { color: #FFFFFF; }
-  .badge { padding: 3px 8px; border-radius: 0; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; display: inline-block; white-space: nowrap; border: 1px solid rgba(242,241,238,0.2); }
-  .btn-open { display: inline-block; padding: 6px 11px; border-radius: 0; background: #FFFFFF; color: #0B0B0C; border: 1px solid #FFFFFF; text-decoration: none; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; text-transform: uppercase; white-space: nowrap; }
-  .btn-open:hover { opacity: 0.82; }
-  .muted { color: #9B9A9A; font-size: 11.5px; }
-  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11px; color: #6F7075; margin-top: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .btn-pill { background: rgba(24,56,43,0.86); color: #E9F7D9; border: 1px solid rgba(240,246,238,0.30); border-radius: 9px; padding: 7px 12px; font-family: 'Segoe UI', sans-serif; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .16s ease, background .16s ease, border-color .16s ease; }
+  .btn-pill:hover { background: rgba(33,72,56,0.95); border-color: #E8C15A; transform: translateY(-1px); }
+  .btn-pill.active { background: #E8C15A; color: #0B1F17; border-color: #E8C15A; }
+  .table-wrap { overflow-x: auto; border: 1px solid rgba(62,107,85,0.45); border-radius: 12px; background: rgba(7,22,16,0.68); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: #E9F7D9; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(62,107,85,0.34); vertical-align: top; }
+  th { background: rgba(7,22,16,0.88); color: #89AE9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: #E8C15A; }
+  .badge { padding: 3px 9px; border-radius: 999px; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; border: 1px solid rgba(62,107,85,0.52); }
+  .btn-open { display: inline-block; padding: 6px 11px; border-radius: 8px; background: #E8C15A; color: #0B1F17; border: 1px solid #F3D37A; text-decoration: none; font-size: 12px; font-weight: 700; white-space: nowrap; transition: transform .16s ease, background .16s ease; }
+  .btn-open:hover { background: #F3D37A; transform: translateY(-1px); }
+  .muted { color: #89AE9A; font-size: 12px; }
+  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11.5px; color: #89AE9A; margin-top: 12px; text-transform: uppercase; letter-spacing: .06em; }
 </style>
 </head>
 <body>
+<div id="cursorGlow" class="cursor-glow" aria-hidden="true"></div>
 <div class="wrap">
   <div class="header">
     <div>
-      <div class="pill">FURYBENCH PRO v5.0 // PAINEL CONSOLIDADO DA FROTA</div>
-      <h1>Telemetria Termica (&deg;C), Saude de Hardware, Windows 7d e Conformidade</h1>
-      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (86 indicadores KPI | Execucao Offline)</div>
+      <div class="pill">FURYBENCH PRO // PAINEL CONSOLIDADO DA FROTA</div>
+      <h1>Telemetria Termica (&deg;C), Inventario, Rede e Conformidade</h1>
+      <div class="sub">Atualizado automaticamente em __UPDATED_AT__ | Fonte: <code>comparativo_maquinas.csv</code> (98 indicadores KPI | Execucao Offline)</div>
     </div>
     <div>
       <button class="btn-pill" onclick="resetFilters()">Limpar Filtros</button>
@@ -5256,7 +5614,7 @@ function Update-FuryBenchDashboard {
   <div class="card">
     <h2>Historico Completo de Avaliacoes, Auditorias Raio-X &amp; Laudos</h2>
     <div class="filters">
-      <input type="text" id="txtSearch" placeholder="Buscar maquina, patrimonio, setor, tecnico, CPU ou GPU..." oninput="renderAll()">
+      <input type="text" id="txtSearch" placeholder="Buscar maquina, Service Tag, patrimonio, setor, tecnico, CPU ou GPU..." oninput="renderAll()">
       <select id="selStation" onchange="renderAll()">
         <option value="ALL">Estacao: Todas</option>
         <option value="Desktop">Desktop</option>
@@ -5280,7 +5638,7 @@ function Update-FuryBenchDashboard {
         <thead>
           <tr>
             <th onclick="sortBy('Data_Hora')">Data &#x21D5;</th>
-            <th onclick="sortBy('Maquina')">Maquina / Patrimonio / Hardware &#x21D5;</th>
+            <th onclick="sortBy('Maquina')">Maquina / Tag / Hardware &#x21D5;</th>
             <th onclick="sortBy('Tipo_Estacao')">Estacao / Modo &#x21D5;</th>
             <th onclick="sortBy('Score_Geral')">Nota &#x21D5;</th>
             <th onclick="sortBy('Pico_Geral_C')">Pico (&deg;C) &#x21D5;</th>
@@ -5295,7 +5653,7 @@ function Update-FuryBenchDashboard {
     </div>
   </div>
 
-  <div class="footer">FURYBENCH PRO v5.0 | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
+  <div class="footer">FURYBENCH PRO | Dashboard Offline consolidado a partir de comparativo_maquinas.csv</div>
 </div>
 
 <script>
@@ -5313,22 +5671,22 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 function tempColor(t) {
-  if (t < 15) return '#64748B';
-  if (t >= 87) return '#EF4444';
-  if (t >= 75) return '#F59E0B';
-  return '#22C55E';
+  if (t < 15) return '#89AE9A';
+  if (t >= 87) return '#F87171';
+  if (t >= 75) return '#FB923C';
+  return '#34D399';
 }
 function scoreColor(s) {
-  if (s < 0) return '#38BDF8';
-  if (s >= 75) return '#22C55E';
-  if (s >= 60) return '#F59E0B';
-  return '#EF4444';
+  if (s < 0) return '#E8C15A';
+  if (s >= 75) return '#E8C15A';
+  if (s >= 60) return '#FB923C';
+  return '#F87171';
 }
 function winBadge(st) {
-  if (st === 'CRITICO') return '<span class="badge" style="background:rgba(239,68,68,0.16);color:#EF4444;">CRITICO</span>';
-  if (st === 'ATENCAO') return '<span class="badge" style="background:rgba(245,158,11,0.16);color:#F59E0B;">ATENCAO</span>';
-  if (st === 'ESTAVEL') return '<span class="badge" style="background:rgba(34,197,94,0.16);color:#22C55E;">ESTAVEL</span>';
-  return '<span class="badge" style="background:rgba(148,163,184,0.16);color:#94A3B8;">' + esc(st || 'N/D') + '</span>';
+  if (st === 'CRITICO') return '<span class="badge" style="background:rgba(248,113,113,0.16);color:#F87171;">CRITICO</span>';
+  if (st === 'ATENCAO') return '<span class="badge" style="background:rgba(251,146,60,0.16);color:#FB923C;">ATENCAO</span>';
+  if (st === 'ESTAVEL') return '<span class="badge" style="background:rgba(52,211,153,0.16);color:#34D399;">ESTAVEL</span>';
+  return '<span class="badge" style="background:rgba(7,22,16,0.72);color:#89AE9A;">' + esc(st || 'N/D') + '</span>';
 }
 function hasHwAlert(r) {
   const slowNet = /100\s*Mbps|10\s*Mbps/i.test(r.Rede_Link || '');
@@ -5373,7 +5731,7 @@ function getFiltered() {
     if (quickFilter === 'RAIOX' && r.Modo_Teste !== 'Raio-X') return false;
     if (quickFilter === 'LOW' && !(r.Score_Geral >= 0 && r.Score_Geral < 70)) return false;
     if (q) {
-      const hay = (r.Maquina + ' ' + (r.Patrimonio || '') + ' ' + (r.Setor || '') + ' ' + (r.Tecnico || '') + ' ' + r.CPU + ' ' + r.GPU + ' ' + r.Usuario + ' ' + r.Modo_Teste).toLowerCase();
+      const hay = (r.Maquina + ' ' + (r.Service_Tag || '') + ' ' + (r.Patrimonio || '') + ' ' + (r.Setor || '') + ' ' + (r.Tecnico || '') + ' ' + r.CPU + ' ' + r.GPU + ' ' + r.Usuario + ' ' + r.Modo_Teste).toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -5400,11 +5758,11 @@ function renderAll() {
   const sumMbCleaned = rows.reduce((s, r) => s + (r.Limpeza_MB || 0), 0);
 
   document.getElementById('kpiRow').innerHTML = `
-    <div class="kpi"><div class="kpi-lbl">Testes / Maquinas</div><div class="kpi-val">${rows.length} <span style="font-size:15px;color:#94A3B8;font-weight:600;">(${uniqueMachines} PCs)</span></div><div class="kpi-sub">Total no historico filtrado: ${RAW_ROWS.length}</div></div>
-    <div class="kpi"><div class="kpi-lbl">Nota Media Benchmarks</div><div class="kpi-val" style="color:${avgScore >= 0 ? scoreColor(avgScore) : '#38BDF8'};">${avgScore >= 0 ? avgScore + '<span style="font-size:14px;color:#64748B;">/100</span>' : 'Raio-X'}</div><div class="kpi-sub">${avgCorp >= 0 ? 'Corp media: <strong>' + avgCorp + '/100</strong> (' + scoredRows.length + ' bench)' : 'Apenas auditorias Raio-X'}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Testes / Maquinas</div><div class="kpi-val">${rows.length} <span style="font-size:14px;color:#89AE9A;font-weight:600;">(${uniqueMachines} PCs)</span></div><div class="kpi-sub">Total no historico filtrado: ${RAW_ROWS.length}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Nota Media Benchmarks</div><div class="kpi-val" style="color:${avgScore >= 0 ? scoreColor(avgScore) : '#E8C15A'};">${avgScore >= 0 ? avgScore + '<span style="font-size:14px;color:#89AE9A;">/100</span>' : 'Raio-X'}</div><div class="kpi-sub">${avgCorp >= 0 ? 'Corp media: <strong>' + avgCorp + '/100</strong> (' + scoredRows.length + ' bench)' : 'Apenas auditorias Raio-X'}</div></div>
     <div class="kpi"><div class="kpi-lbl">Maior Pico Termico</div><div class="kpi-val" style="color:${tempColor(maxTemp)};">${maxTemp >= 15 ? maxTemp.toFixed(1) + '&deg;C' : 'N/D'}</div><div class="kpi-sub">${maxTemp >= 15 ? esc(hotRow.Maquina + ' (' + hotRow.Modo_Teste + ')') : 'Admin + PawnIO para CPU/NVMe'}</div></div>
-    <div class="kpi"><div class="kpi-lbl">Alertas Windows (7d)</div><div class="kpi-val" style="color:${winAlertMachines > 0 ? '#F59E0B' : '#22C55E'};">${winAlertMachines} <span style="font-size:15px;color:#94A3B8;font-weight:600;">PC(s)</span></div><div class="kpi-sub">${winAlertRows.length} log(s) c/ alerta | HW: ${hwAlertCount}</div></div>
-    <div class="kpi"><div class="kpi-lbl">Lixo Removido (Total)</div><div class="kpi-val" style="color:#38BDF8;">${sumMbCleaned.toFixed(1)} <span style="font-size:15px;">MB</span></div><div class="kpi-sub">Limpeza segura multi-usuario</div></div>
+    <div class="kpi"><div class="kpi-lbl">Alertas Windows (7d)</div><div class="kpi-val" style="color:${winAlertMachines > 0 ? '#FB923C' : '#34D399'};">${winAlertMachines} <span style="font-size:14px;color:#89AE9A;font-weight:600;">PC(s)</span></div><div class="kpi-sub">${winAlertRows.length} log(s) c/ alerta | HW: ${hwAlertCount}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Lixo Removido (Total)</div><div class="kpi-val" style="color:#5EEAD4;">${sumMbCleaned.toFixed(1)} <span style="font-size:14px;">MB</span></div><div class="kpi-sub">Limpeza segura multi-usuario</div></div>
   `;
 
   const tempSorted = [...rows].sort((a, b) => (b.Pico_Geral_C || -1) - (a.Pico_Geral_C || -1)).slice(0, 12);
@@ -5435,12 +5793,14 @@ function renderAll() {
   document.getElementById('tblBody').innerHTML = rows.length ? rows.map(r => {
     const safeFile = (r.Relatorio_HTML && /^[a-zA-Z0-9_.\-]+\.html$/i.test(r.Relatorio_HTML)) ? encodeURI(r.Relatorio_HTML) : '';
     const linkHtml = safeFile ? `<a class="btn-open" href="${safeFile}">Abrir &nearr;</a>` : '<span class="muted">Legado</span>';
-    const metaParts = [r.Patrimonio ? 'Pat:' + r.Patrimonio : '', r.Setor ? 'Set:' + r.Setor : '', r.Tecnico ? 'Tec:' + r.Tecnico : ''].filter(Boolean);
-    const metaHtml = metaParts.length ? `<br><span style="color:#7DD3FC;font-size:11px;">${esc(metaParts.join(' | '))}</span>` : '';
-    const notaHtml = r.Score_Geral >= 0 ? `<strong style="color:${scoreColor(r.Score_Geral)};font-size:14.5px;">${r.Score_Geral}</strong><span class="muted">/100</span><br><span class="muted">Corp: ${r.Nota_Corporativo}/100</span>` : `<span class="badge" style="background:rgba(56,189,248,0.14);color:#38BDF8;">RAIO-X</span><br><span class="muted">Auditoria 5s</span>`;
-    const ssdCol = r.SSD_Saude === 'CRITICO' ? '#EF4444' : (r.SSD_Saude === 'ATENCAO' ? '#F59E0B' : '#22C55E');
+    const metaParts = [r.Service_Tag ? 'Tag:' + r.Service_Tag : '', r.Patrimonio ? 'Pat:' + r.Patrimonio : '', r.Setor ? 'Set:' + r.Setor : '', r.Tecnico ? 'Tec:' + r.Tecnico : ''].filter(Boolean);
+    const metaHtml = metaParts.length ? `<br><span style="color:#E8C15A;font-size:11.5px;font-weight:600;">${esc(metaParts.join(' | '))}</span>` : '';
+    const notaHtml = r.Score_Geral >= 0 ? `<strong style="color:${scoreColor(r.Score_Geral)};font-size:14.5px;">${r.Score_Geral}</strong><span class="muted">/100</span><br><span class="muted">Corp: ${r.Nota_Corporativo}/100</span>` : `<span class="badge" style="background:rgba(62,107,85,0.34);color:#E9F7D9;">RAIO-X</span><br><span class="muted">Auditoria</span>`;
+    const ssdCol = r.SSD_Saude === 'CRITICO' ? '#F87171' : (r.SSD_Saude === 'ATENCAO' ? '#FB923C' : '#34D399');
     const ssdLifeTxt = r.SSD_Vida_Util_Pct >= 0 ? ` (${r.SSD_Vida_Util_Pct}% vida)` : '';
     const batTxt = r.Bateria_Saude_Pct >= 0 ? `Bat: ${r.Bateria_Saude_Pct.toFixed(0)}% (${r.Bateria_Ciclos >= 0 ? r.Bateria_Ciclos + ' cic' : 'N/D'})` : 'Desktop AC';
+    const wifiLine = r.WiFi_Resumo ? `<br>Wi-Fi: ${esc(r.WiFi_Resumo)}` : '';
+    const jitLine  = (typeof r.Rede_Jitter_ms === 'number' && r.Rede_Jitter_ms >= 0) ? ` · Jit:${r.Rede_Jitter_ms.toFixed(1)}ms` : '';
     const winStats = `Desl:${r.Win7d_Desligamentos} BSOD:${r.Win7d_BSOD} WHEA:${r.Win7d_WHEA || 0} Disco:${r.Win7d_Erros_Disco} TDR:${r.Win7d_Erros_Video} App:${r.Win7d_Crashes_App}`;
     return `<tr>
       <td style="white-space:nowrap;">${esc(r.Data_Hora)}</td>
@@ -5449,14 +5809,43 @@ function renderAll() {
       <td>${notaHtml}</td>
       <td><strong style="color:${tempColor(r.Pico_Geral_C)};font-size:14px;">${fmtT(r.Pico_Geral_C)}</strong><br><span class="muted">CPU:${fmtT(r.Pico_CPU_C)} GPU:${fmtT(r.Pico_GPU_C)} SSD:${fmtT(r.Pico_SSD_C)}</span></td>
       <td><strong style="color:${ssdCol};">${esc(r.SSD_Saude)}${esc(ssdLifeTxt)}</strong><br><span class="muted">${esc(batTxt)} | SMART:${r.SSD_Erros_SMART}</span></td>
-      <td><span class="muted">${esc(r.RAM_Canal)}<br>TPM:${esc(r.TPM_Status)} | SB:${esc(r.SecureBoot_Status)}<br>BL:${esc(r.BitLocker_Status)}<br>Rede:${esc(r.Rede_Link)}</span></td>
+      <td><span class="muted">${esc(r.RAM_Canal)}<br>TPM:${esc(r.TPM_Status)} | SB:${esc(r.SecureBoot_Status)}<br>BL:${esc(r.BitLocker_Status)}<br>Rede:${esc(r.Rede_Link)}${jitLine}${wifiLine}</span></td>
       <td>${winBadge(r.Win7d_Status)}<br><span class="muted">${esc(winStats)}</span></td>
       <td>${linkHtml}</td>
     </tr>`;
-  }).join('') : '<tr><td colspan="9" style="text-align:center;color:#94A3B8;padding:24px;">Nenhum teste encontrado para o filtro selecionado.</td></tr>';
+  }).join('') : '<tr><td colspan="9" style="text-align:center;color:#89AE9A;padding:24px;">Nenhum teste encontrado para o filtro selecionado.</td></tr>';
 }
 
 renderAll();
+(function initCursorGlow() {
+  var glow = document.getElementById('cursorGlow');
+  if (!glow) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var tx = -999, ty = -999, cx = -999, cy = -999, rafId = 0, active = false;
+  function tick() {
+    var dx = tx - cx, dy = ty - cy;
+    if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {
+      cx = tx; cy = ty;
+      glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+      rafId = 0; return;
+    }
+    cx += dx * 0.14; cy += dy * 0.14;
+    glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+    rafId = window.requestAnimationFrame(tick);
+  }
+  document.addEventListener('pointermove', function (e) {
+    tx = e.clientX; ty = e.clientY;
+    if (!active) {
+      active = true; cx = tx; cy = ty;
+      glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+      glow.classList.add('is-active');
+    }
+    if (!rafId) rafId = window.requestAnimationFrame(tick);
+  }, { passive: true });
+  function hideGlow() { active = false; glow.classList.remove('is-active'); }
+  document.addEventListener('mouseleave', hideGlow);
+  window.addEventListener('blur', hideGlow);
+})();
 </script>
 </body>
 </html>
@@ -5822,9 +6211,10 @@ try {
         Write-Info "Sensores : $($ThermalState.LhmNotes)"
     }
 
-    Write-Info "Verificando saude SMART de SSD/Discos, bateria (notebooks), conformidade TI, rede e inicializacao..."
+    Write-Info "Verificando saude SMART de SSD/Discos, bateria (notebooks), inventario profundo, rede/Wi-Fi e conformidade..."
     $StorageBat = Get-StorageAndBatteryHealth -ThermalState $ThermalState -TemBateria $TemBateria
     $Compliance = Get-CorporateComplianceAudit -IsAdmin $IsAdmin
+    $DeepInv    = Get-DeepInventoryAndNetwork -GatewayIpGuess $Compliance.GatewayIp
 
     $ssdLifeStr = if ($StorageBat.DiskRemainingLifePct -ge 0) { "$($StorageBat.DiskRemainingLifePct)% vida util" } else { "vida util N/D (sem Admin/SMART)" }
     Write-Ok ("SSD/Disco: Status {0} ({1}) | Erros SMART: {2}" -f $StorageBat.DiskHealthStatus, $ssdLifeStr, $StorageBat.DiskSmartErrors)
@@ -5836,6 +6226,8 @@ try {
     Write-Ok ("Rede/RAM : $($Compliance.NetLinkSummary)$gwStr | RAM: $($Compliance.RamChannelStatus)")
     Write-Ok ("Seguranca: TPM=$($Compliance.TpmStatus) | SecureBoot=$($Compliance.SecureBootStatus) | BitLocker=$($Compliance.BitLockerStatus) | AV=$($Compliance.AvSummary)")
     Write-Ok ("Midia/App: Cameras=$($Compliance.CamerasCount) | Audio=$($Compliance.AudioCount) | Startup=$($Compliance.StartupCount) item(ns) | PawnIO=$($Compliance.PawnIoInstalled)")
+    Write-Ok ("Inv/GLPI : Tag=$($DeepInv.ServiceTag) | BIOS=$($DeepInv.BiosVersion) ($($DeepInv.BiosDate)) | Slots RAM=$($DeepInv.RamOccupiedSlots)/$($DeepInv.RamTotalSlots) ($($DeepInv.RamFreeSlots) livres) | Monitores=$($DeepInv.Monitors.Count) | PnP Erros=$($DeepInv.PnpErrors.Count)")
+    Write-Ok ("Qualidade: MAC=$($DeepInv.MacPrincipal) | WiFi=$($DeepInv.WifiResumo) | Ping Ext=$($DeepInv.ExtPingAvgMs)ms Jitter=$($DeepInv.ExtJitterMs)ms Perda=$($DeepInv.ExtLossPct)%")
 
     function Invoke-RealBrowserTabsTest {
         param(
@@ -6314,10 +6706,12 @@ if (-not $SomenteAuditoria) {
 
         $gpuTxt = if ($useGpuInStress -and $smp.GpuFps -gt 0) { " | GPU: {0,4} FPS (Nv{1})" -f $smp.GpuFps.ToString('0.0'), $smp.GpuLevel } else { "" }
         $tmpStr = if ($tSmp.MaxC -ge 15.0) { " | Temp: {0,4}C" -f $tSmp.MaxC.ToString('0.0') } else { "" }
-        $lineTxt = ("  [{0,3}s | resta {1,3}s] Carga: {2,3}% | CPU: {3,5}% | RAM: {4,4}%{5} | Ops/s: {6,6} ({7,5}%) | Jitter: {8,4}ms | Disco: {9,4}ms{10}" -f `
+        $fanStr = if ($ThermalState -and $ThermalState.LastFanRpm -gt 0) { " | Fan: $($ThermalState.LastFanRpm) RPM" } else { "" }
+        $pwrStr = if ($ThermalState -and $ThermalState.LastCpuWatts -ge 0) { " | CPU $($ThermalState.LastCpuWatts)W" } else { "" }
+        $lineTxt = ("  [{0,3}s | resta {1,3}s] Carga: {2,3}% | CPU: {3,5}% | RAM: {4,4}%{5} | Ops/s: {6,6} ({7,5}%) | Jitter: {8,4}ms | Disco: {9,4}ms{10}{11}{12}" -f `
             [int]$smp.ElapsedSec, $rem, $smp.LoadPct, $smp.CpuPct.ToString('0.0'), $smp.RamPct.ToString('0.0'), $gpuTxt, `
             $smp.ThroughputOpsPerSec.ToString('0.0'), $smp.NormThroughputPct.ToString('0.0'), `
-            $smp.MaxJitterMs.ToString('0.0'), $smp.DiskOpMs.ToString('0.0'), $tmpStr)
+            $smp.MaxJitterMs.ToString('0.0'), $smp.DiskOpMs.ToString('0.0'), $tmpStr, $fanStr, $pwrStr)
 
         if ($smp.ActionNote -match "REDUCAO") {
             Write-Host ($lineTxt + "  << " + $smp.ActionNote) -ForegroundColor Yellow
@@ -6369,7 +6763,7 @@ if (-not $SomenteAuditoria) {
 }
 
     # =========================================================================
-    # 8. NOTA 0-100 / VEREDITO / LAUDO HTML v3.0 / PDF / DASHBOARD / REDE+WEBHOOK
+    # 8. NOTA 0-100 / VEREDITO / LAUDO HTML / DASHBOARD / REDE+WEBHOOK
     # =========================================================================
     Write-Sec $(if ($SomenteAuditoria) { "3/3 - Gerando Laudo Raio-X Dark Mode, Dashboard e Alertas" } else { "8/8 - Calculando notas 0-100, diagnostico corporativo e gerando Laudo/Dashboard" })
 
@@ -6690,7 +7084,7 @@ if (-not $SomenteAuditoria) {
     }
 
     if (-not $SomenteAuditoria) {
-        Write-Host ("`n  --- VEREDITO FURYBENCH PRO v5.0 ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO FURYBENCH PRO ({0} / {1}) ---" -f $TipoEstacao, $ModoExecucao) -ForegroundColor White
         Write-Host ("  Nota Geral: {0}/100  |  Nota Corporativa: {1}/100  |  Teto Sustentavel: {2}%  |  {3}" -f `
             $ScoreGeral, $ScoreCorporativo, $stressSum.AvgLoadPct, $ClasseNota) -ForegroundColor Cyan
         foreach ($pf in $Perfis) {
@@ -6699,8 +7093,30 @@ if (-not $SomenteAuditoria) {
             Write-Host ("                  -> " + $pf.Motivo) -ForegroundColor Gray
         }
     } else {
-        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO v5.0 ({0}) ---" -f $TipoEstacao) -ForegroundColor White
+        Write-Host ("`n  --- VEREDITO RAIO-X 5s FURYBENCH PRO ({0}) ---" -f $TipoEstacao) -ForegroundColor White
         Write-Host ("  Win7d: {0} | SSD: {1} | Rede: {2} | Duracao: {3}s" -f $WinHealth.Status, $StorageBat.DiskHealthStatus, $Compliance.NetLinkSummary, $TotalDurSec) -ForegroundColor Cyan
+    }
+
+    function Get-LightSafeHex([string]$c) {
+        switch (($c + "").ToUpperInvariant()) {
+            "#22C55E" { return "#34D399" }
+            "#4ADE80" { return "#34D399" }
+            "#047857" { return "#34D399" }
+            "#34D399" { return "#34D399" }
+            "#38BDF8" { return "#E8C15A" }
+            "#1D6FE2" { return "#E8C15A" }
+            "#7C3AED" { return "#5EEAD4" }
+            "#A78BFA" { return "#5EEAD4" }
+            "#F59E0B" { return "#FB923C" }
+            "#EAB308" { return "#FB923C" }
+            "#B45309" { return "#FB923C" }
+            "#EF4444" { return "#F87171" }
+            "#B91C1C" { return "#F87171" }
+            "#94A3B8" { return "#89AE9A" }
+            "#3D5A80" { return "#89AE9A" }
+            "#8BB4DD" { return "#89AE9A" }
+            default   { if ($c) { return $c } else { return "#E8C15A" } }
+        }
     }
 
     # Determina pasta de saida gravavel
@@ -6766,47 +7182,47 @@ if (-not $SomenteAuditoria) {
         }
 
         $svgChart1 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#1E293B" stroke-dasharray="4,4" stroke-width="1"/>
-  <text x="8" y="22" font-size="11" fill="#94A3B8">100%</text>
-  <text x="14" y="$y50" font-size="11" fill="#94A3B8">50%</text>
-  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0%</text>
-  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
-  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $maxElapsed 0)s</text>
-  <polyline fill="none" stroke="#38BDF8" stroke-width="2.5" points="$($ptsLoad -join ' ')"/>
-  <polyline fill="none" stroke="#22C55E" stroke-width="2" stroke-dasharray="5,3" points="$($ptsThr -join ' ')"/>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:rgba(7,22,16,0.78);border-radius:10px;border:1px solid rgba(62,107,85,0.45);">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="rgba(62,107,85,0.45)" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="8" y="22" font-size="11" fill="#89AE9A">100%</text>
+  <text x="14" y="$y50" font-size="11" fill="#89AE9A">50%</text>
+  <text x="20" y="$yBot" font-size="11" fill="#89AE9A">0%</text>
+  <text x="46" y="210" font-size="11" fill="#89AE9A">0s</text>
+  <text x="895" y="210" font-size="11" fill="#89AE9A">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#5EEAD4" stroke-width="2.5" points="$($ptsLoad -join ' ')"/>
+  <polyline fill="none" stroke="#E8C15A" stroke-width="2" stroke-dasharray="5,3" points="$($ptsThr -join ' ')"/>
 </svg>
 "@
 
         $svgChart2 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$y85" x2="$xEnd" y2="$y85" stroke="#EF4444" stroke-dasharray="5,4" stroke-width="1"/>
-  <text x="8" y="22" font-size="11" fill="#94A3B8">100%</text>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:rgba(7,22,16,0.78);border-radius:10px;border:1px solid rgba(62,107,85,0.45);">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$y85" x2="$xEnd" y2="$y85" stroke="#F87171" stroke-dasharray="5,4" stroke-width="1"/>
+  <text x="8" y="22" font-size="11" fill="#89AE9A">100%</text>
   <text x="14" y="$y85" font-size="11" fill="#F87171">85%</text>
-  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0%</text>
-  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
-  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $maxElapsed 0)s</text>
-  <polyline fill="none" stroke="#38BDF8" stroke-width="2.2" points="$($ptsCpu -join ' ')"/>
-  <polyline fill="none" stroke="#C084FC" stroke-width="2.2" points="$($ptsRam -join ' ')"/>
+  <text x="20" y="$yBot" font-size="11" fill="#89AE9A">0%</text>
+  <text x="46" y="210" font-size="11" fill="#89AE9A">0s</text>
+  <text x="895" y="210" font-size="11" fill="#89AE9A">$(Fmt-Inv $maxElapsed 0)s</text>
+  <polyline fill="none" stroke="#E8C15A" stroke-width="2.2" points="$($ptsCpu -join ' ')"/>
+  <polyline fill="none" stroke="#5EEAD4" stroke-width="2.2" points="$($ptsRam -join ' ')"/>
   $jitterDots
 </svg>
 "@
 
-        $gaugeColor = if ($ScoreGeral -ge 75) { "#22C55E" } elseif ($ScoreGeral -ge 60) { "#F59E0B" } else { "#EF4444" }
+        $gaugeColor = if ($ScoreGeral -ge 75) { "#E8C15A" } elseif ($ScoreGeral -ge 60) { "#FB923C" } else { "#F87171" }
         $circum = 2.0 * [Math]::PI * 44.0
         $dashFill = Fmt-Inv ($circum * ($ScoreGeral / 100.0)) 1
         $dashTotal = Fmt-Inv $circum 1
         $svgGauge = @"
 <svg width="112" height="112" viewBox="0 0 112 112">
-  <circle cx="56" cy="56" r="44" fill="none" stroke="#1E293B" stroke-width="10"/>
+  <circle cx="56" cy="56" r="44" fill="none" stroke="rgba(62,107,85,0.40)" stroke-width="10"/>
   <circle cx="56" cy="56" r="44" fill="none" stroke="$gaugeColor" stroke-width="10" stroke-linecap="round"
     stroke-dasharray="$dashFill $dashTotal" transform="rotate(-90 56 56)"/>
-  <text x="56" y="55" text-anchor="middle" font-size="26" font-weight="800" fill="#F8FAFC">$ScoreGeral</text>
-  <text x="56" y="73" text-anchor="middle" font-size="10.5" fill="#94A3B8">NOTA / 100</text>
+  <text x="56" y="55" text-anchor="middle" font-size="26" font-weight="800" fill="#E9F7D9">$ScoreGeral</text>
+  <text x="56" y="73" text-anchor="middle" font-size="10.5" fill="#89AE9A">NOTA / 100</text>
 </svg>
 "@
     }
@@ -6814,20 +7230,21 @@ if (-not $SomenteAuditoria) {
     $usosHtml = ""
     if (-not $SomenteAuditoria) {
         foreach ($u in $UsosCorporativos) {
-            $uBg = if ($u.Nota -ge 75) { "rgba(34,197,94,0.14)" } elseif ($u.Nota -ge 60) { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
+            $uBg = if ($u.Nota -ge 75) { "rgba(232,193,90,0.14)" } elseif ($u.Nota -ge 60) { "rgba(251,146,60,0.16)" } else { "rgba(248,113,113,0.16)" }
+            $uCor = Get-LightSafeHex $u.Cor
             $usosHtml += @"
         <div class="uso-item">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <strong style="color:#F1F5F9;font-size:13.5px;">$([System.Net.WebUtility]::HtmlEncode($u.Nome))</strong>
-              <div style="font-size:12px;color:#94A3B8;margin-top:2px;">$([System.Net.WebUtility]::HtmlEncode($u.Descricao))</div>
+              <strong style="color:#E9F7D9;font-size:13.5px;">$([System.Net.WebUtility]::HtmlEncode($u.Nome))</strong>
+              <div style="font-size:12px;color:#89AE9A;margin-top:2px;">$([System.Net.WebUtility]::HtmlEncode($u.Descricao))</div>
             </div>
             <div style="text-align:right;white-space:nowrap;">
-              <span style="font-size:18px;font-weight:800;color:$($u.Cor);">$($u.Nota)</span><span style="font-size:11px;color:#64748B;">/100</span><br>
-              <span class="badge" style="background:$uBg;color:$($u.Cor);font-size:10.5px;">$($u.Status)</span>
+              <span style="font-size:18px;font-weight:800;color:$uCor;">$($u.Nota)</span><span style="font-size:11px;color:#89AE9A;">/100</span><br>
+              <span class="badge" style="background:$uBg;color:$uCor;font-size:10.5px;">$($u.Status)</span>
             </div>
           </div>
-          <div class="bar-wrap" style="margin-top:8px;"><div class="bar-fill" style="width:$(Fmt-Inv $u.Nota 0)%;background:$($u.Cor);"></div></div>
+          <div class="bar-wrap" style="margin-top:8px;"><div class="bar-fill" style="width:$(Fmt-Inv $u.Nota 0)%;background:$uCor;"></div></div>
         </div>
 "@
         }
@@ -6839,11 +7256,12 @@ if (-not $SomenteAuditoria) {
 
     $perfisHtml = ""
     foreach ($pf in $Perfis) {
-        $badgeBg = if ($pf.Status -eq "APROVADA") { "rgba(34,197,94,0.14)" } elseif ($pf.Status -eq "COM RESSALVAS") { "rgba(245,158,11,0.14)" } else { "rgba(239,68,68,0.14)" }
+        $pfCor = Get-LightSafeHex $pf.Cor
+        $badgeBg = if ($pf.Status -eq "APROVADA") { "rgba(5,150,105,0.14)" } elseif ($pf.Status -eq "COM RESSALVAS") { "rgba(217,119,6,0.15)" } else { "rgba(220,38,38,0.14)" }
         $perfisHtml += @"
         <tr>
           <td><strong>$([System.Net.WebUtility]::HtmlEncode($pf.Perfil))</strong></td>
-          <td><span class="badge" style="background:$badgeBg;color:$($pf.Cor);">$($pf.Status)</span></td>
+          <td><span class="badge" style="background:$badgeBg;color:$pfCor;">$($pf.Status)</span></td>
           <td>$([System.Net.WebUtility]::HtmlEncode($pf.Motivo))</td>
         </tr>
 "@
@@ -6879,10 +7297,10 @@ if (-not $SomenteAuditoria) {
 
     function Fmt-TempCell([double]$v) { if ($v -ge 15.0) { return ("$(Fmt-Inv $v 1) &deg;C") } else { return "N/D" } }
     function Temp-Badge($v) {
-        if ($v -lt 15.0) { return "<span class='badge' style='background:rgba(148,163,184,0.14);color:#94A3B8;'>N/D</span>" }
-        if ($v -ge 87.0) { return "<span class='badge' style='background:rgba(239,68,68,0.16);color:#EF4444;'>CRITICO</span>" }
-        if ($v -ge 75.0) { return "<span class='badge' style='background:rgba(245,158,11,0.16);color:#F59E0B;'>QUENTE</span>" }
-        return "<span class='badge' style='background:rgba(34,197,94,0.16);color:#22C55E;'>NORMAL</span>"
+        if ($v -lt 15.0) { return "<span class='badge' style='background:rgba(7,22,16,0.72);color:#89AE9A;'>N/D</span>" }
+        if ($v -ge 87.0) { return "<span class='badge' style='background:rgba(248,113,113,0.16);color:#F87171;'>CRITICO</span>" }
+        if ($v -ge 75.0) { return "<span class='badge' style='background:rgba(251,146,60,0.16);color:#FB923C;'>QUENTE</span>" }
+        return "<span class='badge' style='background:rgba(52,211,153,0.14);color:#34D399;'>NORMAL</span>"
     }
 
     $svgChartTemp = ""
@@ -6928,50 +7346,58 @@ if (-not $SomenteAuditoria) {
             $shapes = ""
             if ($ptsTCpu.Count -ge 2)  { $shapes += "<polyline fill='none' stroke='#F97316' stroke-width='2.4' points='$($ptsTCpu -join ' ')'/>" }
             elseif ($ptsTCpu.Count -eq 1) { $xy = $ptsTCpu[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#F97316'/>" }
-            if ($ptsTGpu.Count -ge 2)  { $shapes += "<polyline fill='none' stroke='#38BDF8' stroke-width='2.4' points='$($ptsTGpu -join ' ')'/>" }
-            elseif ($ptsTGpu.Count -eq 1) { $xy = $ptsTGpu[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#38BDF8'/>" }
-            if ($ptsTSsd.Count -ge 2)  { $shapes += "<polyline fill='none' stroke='#22C55E' stroke-width='2.0' points='$($ptsTSsd -join ' ')'/>" }
-            elseif ($ptsTSsd.Count -eq 1) { $xy = $ptsTSsd[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#22C55E'/>" }
-            if ($ptsTAcpi.Count -ge 2) { $shapes += "<polyline fill='none' stroke='#A78BFA' stroke-width='1.8' stroke-dasharray='5,3' points='$($ptsTAcpi -join ' ')'/>" }
-            elseif ($ptsTAcpi.Count -eq 1) { $xy = $ptsTAcpi[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#A78BFA'/>" }
+            if ($ptsTGpu.Count -ge 2)  { $shapes += "<polyline fill='none' stroke='#5EEAD4' stroke-width='2.4' points='$($ptsTGpu -join ' ')'/>" }
+            elseif ($ptsTGpu.Count -eq 1) { $xy = $ptsTGpu[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#5EEAD4'/>" }
+            if ($ptsTSsd.Count -ge 2)  { $shapes += "<polyline fill='none' stroke='#E8C15A' stroke-width='2.0' points='$($ptsTSsd -join ' ')'/>" }
+            elseif ($ptsTSsd.Count -eq 1) { $xy = $ptsTSsd[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#E8C15A'/>" }
+            if ($ptsTAcpi.Count -ge 2) { $shapes += "<polyline fill='none' stroke='#E9F7D9' stroke-width='1.8' stroke-dasharray='5,3' points='$($ptsTAcpi -join ' ')'/>" }
+            elseif ($ptsTAcpi.Count -eq 1) { $xy = $ptsTAcpi[0].Split(','); $shapes += "<circle cx='$($xy[0])' cy='$($xy[1])' r='4.5' fill='#E9F7D9'/>" }
 
             $svgChartTemp = @"
 <div class="legend" style="margin-top:14px;">
   <span class="dot" style="background:#F97316;"></span><strong>CPU (&deg;C)</strong> &nbsp;&nbsp;
-  <span class="dot" style="background:#38BDF8;"></span><strong>GPU (&deg;C)</strong> &nbsp;&nbsp;
-  <span class="dot" style="background:#22C55E;"></span><strong>SSD / NVMe (&deg;C)</strong> &nbsp;&nbsp;
-  <span class="dot" style="background:#A78BFA;"></span><strong>Placa-Mae / ACPI (&deg;C)</strong>
+  <span class="dot" style="background:#5EEAD4;"></span><strong>GPU (&deg;C)</strong> &nbsp;&nbsp;
+  <span class="dot" style="background:#E8C15A;"></span><strong>SSD / NVMe (&deg;C)</strong> &nbsp;&nbsp;
+  <span class="dot" style="background:#E9F7D9;"></span><strong>Placa-Mae / ACPI (&deg;C)</strong>
 </div>
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$y75" x2="$xEnd" y2="$y75" stroke="#F59E0B" stroke-dasharray="4,4" stroke-width="1"/>
-  <line x1="44" y1="$y90" x2="$xEnd" y2="$y90" stroke="#EF4444" stroke-dasharray="5,4" stroke-width="1"/>
-  <text x="4" y="22" font-size="11" fill="#94A3B8">$(Fmt-Inv $tempMaxY 0)&deg;C</text>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:rgba(7,22,16,0.78);border-radius:10px;border:1px solid rgba(62,107,85,0.45);">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$y75" x2="$xEnd" y2="$y75" stroke="#FB923C" stroke-dasharray="4,4" stroke-width="1"/>
+  <line x1="44" y1="$y90" x2="$xEnd" y2="$y90" stroke="#F87171" stroke-dasharray="5,4" stroke-width="1"/>
+  <text x="4" y="22" font-size="11" fill="#89AE9A">$(Fmt-Inv $tempMaxY 0)&deg;C</text>
   <text x="6" y="$y90" font-size="11" fill="#F87171">90&deg;C</text>
-  <text x="6" y="$y75" font-size="11" fill="#FBBF24">75&deg;C</text>
-  <text x="6" y="$yBot" font-size="11" fill="#94A3B8">$(Fmt-Inv $tempMinY 0)&deg;C</text>
-  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
-  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $tMaxElapsed 0)s</text>
+  <text x="6" y="$y75" font-size="11" fill="#FB923C">75&deg;C</text>
+  <text x="6" y="$yBot" font-size="11" fill="#89AE9A">$(Fmt-Inv $tempMinY 0)&deg;C</text>
+  <text x="46" y="210" font-size="11" fill="#89AE9A">0s</text>
+  <text x="895" y="210" font-size="11" fill="#89AE9A">$(Fmt-Inv $tMaxElapsed 0)s</text>
   $shapes
 </svg>
 "@
         }
     }
     if (-not $hasStressTempPts) {
-        $svgChartTemp = "<div style='margin-top:12px;padding:12px 14px;background:#0B111B;border:1px solid #1E293B;border-radius:8px;color:#94A3B8;font-size:12.5px;'>Curva continua em &deg;C indisponivel durante o estresse nesta sessao ($([System.Net.WebUtility]::HtmlEncode($ThermalSummary.LhmNotes))). Execute via <strong>Elevar p/ Admin</strong> no Launcher para liberar telemetria continua de CPU/SSD via LibreHardwareMonitor.</div>"
+        $svgChartTemp = "<div style='margin-top:12px;padding:12px 14px;background:rgba(7,22,16,0.74);border:1px solid rgba(62,107,85,0.45);border-radius:10px;color:#89AE9A;font-size:12.5px;'>Curva continua em &deg;C indisponivel durante o estresse nesta sessao ($([System.Net.WebUtility]::HtmlEncode($ThermalSummary.LhmNotes))). Execute como <strong>Administrador</strong> para liberar telemetria continua via LibreHardwareMonitor.</div>"
     }
 
-    $thermStBg = if ($ThermalSummary.Status -eq "CRITICO") { "rgba(239,68,68,0.16)" } elseif ($ThermalSummary.Status -eq "QUENTE") { "rgba(245,158,11,0.16)" } elseif ($ThermalSummary.Status -eq "NORMAL") { "rgba(34,197,94,0.16)" } else { "rgba(148,163,184,0.16)" }
+    $thermStatusHex = Get-LightSafeHex $ThermalSummary.StatusColor
+    $thermStBg = if ($ThermalSummary.Status -eq "CRITICO") { "rgba(248,113,113,0.16)" } elseif ($ThermalSummary.Status -eq "QUENTE") { "rgba(251,146,60,0.16)" } elseif ($ThermalSummary.Status -eq "NORMAL") { "rgba(52,211,153,0.14)" } else { "rgba(7,22,16,0.72)" }
+    $physExtraTxt = ""
+    if ($ThermalSummary.MaxFanRpm -gt 0 -or $ThermalSummary.MaxCpuWatts -ge 0 -or $ThermalSummary.LastClockMhz -gt 0) {
+        $fanTxt = if ($ThermalSummary.MaxFanRpm -gt 0) { "Ventoinha Max: <strong>$($ThermalSummary.MaxFanRpm) RPM</strong>" } else { "Ventoinha: N/D" }
+        $wTxt   = if ($ThermalSummary.MaxCpuWatts -ge 0) { "Consumo CPU Max: <strong>$($ThermalSummary.MaxCpuWatts) W</strong>" } else { "Consumo TDP: N/D" }
+        $cTxt   = if ($ThermalSummary.LastClockMhz -gt 0) { "Clock Medido: <strong>$(Fmt-Inv ($ThermalSummary.LastClockMhz / 1000.0) 2) GHz</strong>" } else { "" }
+        $physExtraTxt = "<br>$fanTxt &nbsp;|&nbsp; $wTxt $(if($cTxt){"&nbsp;|&nbsp; $cTxt"})"
+    }
     $thermalHtml = @"
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
-      <h2 style="margin:0;border:none;padding:0;">Monitoramento Termico &amp; Pico de Temperatura (&deg;C)</h2>
-      <span class="badge" style="background:$thermStBg;color:$($ThermalSummary.StatusColor);">$($ThermalSummary.Status)</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid rgba(62,107,85,0.44);padding-bottom:9px;margin-bottom:12px;">
+      <h2 style="margin:0;border:none;padding:0;">Monitoramento Termico, RPM &amp; Consumo Fisico (&deg;C)</h2>
+      <span class="badge" style="background:$thermStBg;color:$thermStatusHex;">$($ThermalSummary.Status)</span>
     </div>
-    <p style="margin:0 0 12px 0;font-size:13.5px;color:#CBD5E1;">
-      <strong>Pico Geral Medido:</strong> <span style="color:$($ThermalSummary.StatusColor);font-weight:700;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1) &deg;C ($($ThermalSummary.PeakComponent) em '$([System.Net.WebUtility]::HtmlEncode($ThermalSummary.PeakPhase))')" } else { $ThermalSummary.Status })</span>
-      &nbsp;|&nbsp; <strong>Fontes ativas:</strong> $([System.Net.WebUtility]::HtmlEncode($ThermalSummary.SourcesLabel))
+    <p style="margin:0 0 12px 0;font-size:13px;color:#CCE3BA;line-height:1.55;">
+      <strong>Pico Geral Medido:</strong> <span style="color:$thermStatusHex;font-weight:700;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1) &deg;C ($($ThermalSummary.PeakComponent) em '$([System.Net.WebUtility]::HtmlEncode($ThermalSummary.PeakPhase))')" } else { $ThermalSummary.Status })</span>
+      &nbsp;|&nbsp; <strong>Fontes ativas:</strong> $([System.Net.WebUtility]::HtmlEncode($ThermalSummary.SourcesLabel))$physExtraTxt
     </p>
     <table>
       <thead><tr><th>Componente</th><th>Inicio (&deg;C)</th><th>Media (&deg;C)</th><th>Pico Maximo (&deg;C)</th><th>Fase do Pico</th><th>Avaliacao</th></tr></thead>
@@ -6986,44 +7412,46 @@ if (-not $SomenteAuditoria) {
   </div>
 "@
 
-    $win7dStatusBg = if ($WinHealth.Status -eq "CRITICO") { "rgba(239,68,68,0.16)" } elseif ($WinHealth.Status -eq "ATENCAO") { "rgba(245,158,11,0.16)" } else { "rgba(34,197,94,0.16)" }
+    $win7dStatusHex = Get-LightSafeHex $WinHealth.StatusColor
+    $win7dStatusBg = if ($WinHealth.Status -eq "CRITICO") { "rgba(248,113,113,0.16)" } elseif ($WinHealth.Status -eq "ATENCAO") { "rgba(251,146,60,0.16)" } else { "rgba(52,211,153,0.14)" }
     $win7dTopAppsTxt = if ($WinHealth.TopCrashingApps.Count -gt 0) { $WinHealth.TopCrashingApps -join ", " } else { "Nenhum" }
     $win7dEventsRowsHtml = ""
     foreach ($we in $WinHealth.RecentEvents) {
-        $weBg = if ($we.Cor -eq "#EF4444") { "rgba(239,68,68,0.14)" } elseif ($we.Cor -eq "#F59E0B") { "rgba(245,158,11,0.14)" } else { "rgba(56,189,248,0.14)" }
+        $weCor = Get-LightSafeHex $we.Cor
+        $weBg = if ($weCor -eq "#F87171") { "rgba(248,113,113,0.16)" } elseif ($weCor -eq "#FB923C") { "rgba(251,146,60,0.16)" } else { "rgba(62,107,85,0.28)" }
         $win7dEventsRowsHtml += @"
         <tr>
           <td style="white-space:nowrap;">$([System.Net.WebUtility]::HtmlEncode($we.Timestamp))</td>
-          <td><span class="badge" style="background:$weBg;color:$($we.Cor);font-size:11px;">$([System.Net.WebUtility]::HtmlEncode($we.Categoria))</span></td>
-          <td style="white-space:nowrap;">ID $($we.EventId)<br><span style="font-size:11px;color:#94A3B8;">$([System.Net.WebUtility]::HtmlEncode($we.Provider))</span></td>
-          <td style="font-size:12.5px;color:#CBD5E1;">$([System.Net.WebUtility]::HtmlEncode($we.Mensagem))</td>
+          <td><span class="badge" style="background:$weBg;color:$weCor;font-size:11px;">$([System.Net.WebUtility]::HtmlEncode($we.Categoria))</span></td>
+          <td style="white-space:nowrap;">ID $($we.EventId)<br><span style="font-size:11px;color:#89AE9A;">$([System.Net.WebUtility]::HtmlEncode($we.Provider))</span></td>
+          <td style="font-size:12.5px;color:#CCE3BA;">$([System.Net.WebUtility]::HtmlEncode($we.Mensagem))</td>
         </tr>
 "@
     }
     if ([string]::IsNullOrEmpty($win7dEventsRowsHtml)) {
-        $win7dEventsRowsHtml = "<tr><td colspan='4' style='color:#4ADE80;'>Nenhum desligamento inesperado, BSOD, evento termico, erro de disco ou falha grave registrado nos ultimos 7 dias.</td></tr>"
+        $win7dEventsRowsHtml = "<tr><td colspan='4' style='color:#34D399;font-weight:600;'>Nenhum desligamento inesperado, BSOD, evento termico, erro de disco ou falha grave registrado nos ultimos 7 dias.</td></tr>"
     }
 
     $win7dHtml = @"
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid rgba(62,107,85,0.44);padding-bottom:9px;margin-bottom:12px;">
       <h2 style="margin:0;border:none;padding:0;">Auditoria de Estabilidade do Windows (Ultimos 7 Dias)</h2>
-      <span class="badge" style="background:$win7dStatusBg;color:$($WinHealth.StatusColor);">$($WinHealth.Status)</span>
+      <span class="badge" style="background:$win7dStatusBg;color:$win7dStatusHex;">$($WinHealth.Status)</span>
     </div>
-    <p style="margin:0 0 12px 0;font-size:13.5px;color:#CBD5E1;">
+    <p style="margin:0 0 12px 0;font-size:13px;color:#CCE3BA;">
       $([System.Net.WebUtility]::HtmlEncode($WinHealth.Summary))
-      <span style="color:#94A3B8;"> | Reinicios normais (User32 1074): <strong>$($WinHealth.NormalShutdowns7d)</strong> | Minidumps (7d): <strong>$($WinHealth.MinidumpCount7d)</strong> | Top apps c/ falha: <strong>$([System.Net.WebUtility]::HtmlEncode($win7dTopAppsTxt))</strong></span>
+      <span style="color:#89AE9A;"> | Reinicios normais (User32 1074): <strong>$($WinHealth.NormalShutdowns7d)</strong> | Minidumps (7d): <strong>$($WinHealth.MinidumpCount7d)</strong> | Top apps c/ falha: <strong>$([System.Net.WebUtility]::HtmlEncode($win7dTopAppsTxt))</strong></span>
     </p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:14px;">
-      <div class="uso-item"><div class="kv-title">Deslig. Inesperados</div><div class="kv-val" style="color:$(if($WinHealth.UnexpectedShutdowns -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.UnexpectedShutdowns)</div><div class="kv-sub">KP 41: $($WinHealth.KernelPower41Count) | 6008: $($WinHealth.EventLog6008Count)</div></div>
-      <div class="uso-item"><div class="kv-title">Telas Azuis (BSOD)</div><div class="kv-val" style="color:$(if($WinHealth.BsodCount -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.BsodCount)</div><div class="kv-sub">BugCheck 1001: $($WinHealth.Bugcheck1001Count) | .dmp: $($WinHealth.MinidumpCount7d)</div></div>
-      <div class="uso-item"><div class="kv-title">Erros HW (WHEA)</div><div class="kv-val" style="color:$(if($WinHealth.WheaErrors -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.WheaErrors)</div><div class="kv-sub">CPU/RAM/PCIe (17/18/19/47)</div></div>
-      <div class="uso-item"><div class="kv-title">Deslig. Termico</div><div class="kv-val" style="color:$(if($WinHealth.ThermalShutdowns -gt 0){'#EF4444'}else{'#22C55E'});">$($WinHealth.ThermalShutdowns)</div><div class="kv-sub">ACPI IDs 86 / 87 / 125</div></div>
-      <div class="uso-item"><div class="kv-title">Erros Disco / NTFS</div><div class="kv-val" style="color:$(if($WinHealth.DiskErrors -gt 0){'#F59E0B'}else{'#22C55E'});">$($WinHealth.DiskErrors)</div><div class="kv-sub">IDs 7/11/51/55/129/153</div></div>
-      <div class="uso-item"><div class="kv-title">Reset Video (TDR)</div><div class="kv-val" style="color:$(if($WinHealth.GpuTdrCount -gt 0){'#F59E0B'}else{'#22C55E'});">$($WinHealth.GpuTdrCount)</div><div class="kv-sub">Display ID 4101</div></div>
-      <div class="uso-item"><div class="kv-title">Crashes / Hangs Apps</div><div class="kv-val" style="color:$(if($WinHealth.AppCrashes -ge 5){'#F59E0B'}else{'#38BDF8'});">$($WinHealth.AppCrashes)</div><div class="kv-sub">App Error/Hang 1000/1002</div></div>
+      <div class="uso-item"><div class="kv-title">Deslig. Inesperados</div><div class="kv-val" style="color:$(if($WinHealth.UnexpectedShutdowns -gt 0){'#F87171'}else{'#34D399'});">$($WinHealth.UnexpectedShutdowns)</div><div class="kv-sub">KP 41: $($WinHealth.KernelPower41Count) | 6008: $($WinHealth.EventLog6008Count)</div></div>
+      <div class="uso-item"><div class="kv-title">Telas Azuis (BSOD)</div><div class="kv-val" style="color:$(if($WinHealth.BsodCount -gt 0){'#F87171'}else{'#34D399'});">$($WinHealth.BsodCount)</div><div class="kv-sub">BugCheck 1001: $($WinHealth.Bugcheck1001Count) | .dmp: $($WinHealth.MinidumpCount7d)</div></div>
+      <div class="uso-item"><div class="kv-title">Erros HW (WHEA)</div><div class="kv-val" style="color:$(if($WinHealth.WheaErrors -gt 0){'#F87171'}else{'#34D399'});">$($WinHealth.WheaErrors)</div><div class="kv-sub">CPU/RAM/PCIe (17/18/19/47)</div></div>
+      <div class="uso-item"><div class="kv-title">Deslig. Termico</div><div class="kv-val" style="color:$(if($WinHealth.ThermalShutdowns -gt 0){'#F87171'}else{'#34D399'});">$($WinHealth.ThermalShutdowns)</div><div class="kv-sub">ACPI IDs 86 / 87 / 125</div></div>
+      <div class="uso-item"><div class="kv-title">Erros Disco / NTFS</div><div class="kv-val" style="color:$(if($WinHealth.DiskErrors -gt 0){'#FB923C'}else{'#34D399'});">$($WinHealth.DiskErrors)</div><div class="kv-sub">IDs 7/11/51/55/129/153</div></div>
+      <div class="uso-item"><div class="kv-title">Reset Video (TDR)</div><div class="kv-val" style="color:$(if($WinHealth.GpuTdrCount -gt 0){'#FB923C'}else{'#34D399'});">$($WinHealth.GpuTdrCount)</div><div class="kv-sub">Display ID 4101</div></div>
+      <div class="uso-item"><div class="kv-title">Crashes / Hangs Apps</div><div class="kv-val" style="color:$(if($WinHealth.AppCrashes -ge 5){'#FB923C'}else{'#34D399'});">$($WinHealth.AppCrashes)</div><div class="kv-sub">App Error/Hang 1000/1002</div></div>
     </div>
-    <div style="max-height:290px;overflow-y:auto;border:1px solid #1E293B;border-radius:8px;">
+    <div style="max-height:290px;overflow-y:auto;border:1px solid rgba(62,107,85,0.45);border-radius:10px;background:rgba(7,22,16,0.70);">
       <table>
         <thead><tr><th>Data / Hora</th><th>Categoria</th><th>Evento / Origem</th><th>Resumo Registrado pelo Windows</th></tr></thead>
         <tbody>$win7dEventsRowsHtml</tbody>
@@ -7060,27 +7488,27 @@ if (-not $SomenteAuditoria) {
                 $ptsFurLvl.Add("$fxStr,$(Fmt-Inv $fyLvl 1)")
             }
             $svgChart3 = @"
-<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:#0A0F18;border-radius:8px;border:1px solid #1E293B;">
-  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#334155" stroke-width="1"/>
-  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="#1E293B" stroke-dasharray="4,4" stroke-width="1"/>
-  <text x="4" y="22" font-size="11" fill="#94A3B8">$(Fmt-Inv $fMaxFps 0) FPS</text>
-  <text x="6" y="$y50" font-size="11" fill="#94A3B8">$(Fmt-Inv ($fMaxFps/2) 0)</text>
-  <text x="20" y="$yBot" font-size="11" fill="#94A3B8">0</text>
-  <text x="46" y="210" font-size="11" fill="#94A3B8">0s</text>
-  <text x="895" y="210" font-size="11" fill="#94A3B8">$(Fmt-Inv $fMaxSec 0)s</text>
-  <polyline fill="none" stroke="#FB923C" stroke-width="2.5" points="$($ptsFurFps -join ' ')"/>
-  <polyline fill="none" stroke="#38BDF8" stroke-width="2" stroke-dasharray="5,3" points="$($ptsFurLvl -join ' ')"/>
+<svg viewBox="0 0 960 220" style="width:100%;height:auto;background:rgba(7,22,16,0.78);border-radius:10px;border:1px solid rgba(62,107,85,0.45);">
+  <line x1="44" y1="16" x2="44" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$yBot" x2="$xEnd" y2="$yBot" stroke="#89AE9A" stroke-width="1"/>
+  <line x1="44" y1="$y50" x2="$xEnd" y2="$y50" stroke="rgba(62,107,85,0.45)" stroke-dasharray="4,4" stroke-width="1"/>
+  <text x="4" y="22" font-size="11" fill="#89AE9A">$(Fmt-Inv $fMaxFps 0) FPS</text>
+  <text x="6" y="$y50" font-size="11" fill="#89AE9A">$(Fmt-Inv ($fMaxFps/2) 0)</text>
+  <text x="20" y="$yBot" font-size="11" fill="#89AE9A">0</text>
+  <text x="46" y="210" font-size="11" fill="#89AE9A">0s</text>
+  <text x="895" y="210" font-size="11" fill="#89AE9A">$(Fmt-Inv $fMaxSec 0)s</text>
+  <polyline fill="none" stroke="#E8C15A" stroke-width="2.5" points="$($ptsFurFps -join ' ')"/>
+  <polyline fill="none" stroke="#5EEAD4" stroke-width="2" stroke-dasharray="5,3" points="$($ptsFurLvl -join ' ')"/>
 </svg>
 "@
         }
         $furChartLegend = if ($svgChart3) {
-            "<div class='legend'><span class='dot' style='background:#FB923C;'></span><strong>FPS OpenGL Real</strong> &nbsp;&nbsp;<span class='dot' style='background:#38BDF8;'></span><strong>Nivel Adaptativo do Shader (1..10)</strong></div>$svgChart3"
+            "<div class='legend'><span class='dot' style='background:#E8C15A;'></span><strong>FPS OpenGL Real</strong> &nbsp;&nbsp;<span class='dot' style='background:#5EEAD4;'></span><strong>Nivel Adaptativo do Shader (1..10)</strong></div>$svgChart3"
         } else { "" }
         $furHtml = @"
   <div class="card">
     <h2>FurMark 2 Oficial &amp; FurBench OpenGL — Estresse Grafico GPU</h2>
-    <p style="margin:0 0 10px 0;font-size:13.5px;color:#CBD5E1;line-height:1.6;">
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#CCE3BA;line-height:1.6;">
       <strong>FurMark 2 Oficial (Geeks3D):</strong> $([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))<br>
       $(if ($furRes.Success) { "<strong>FurBench Embutido:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) ($($furRes.Width)x$($furRes.Height)) | Score: <strong>$($furRes.FurScore) pts</strong> | Media: <strong>$($furRes.AvgFps) FPS</strong> (Min $($furRes.MinFps) / 1% Low $($furRes.P1LowFps) / Max $($furRes.MaxFps)) | Shader Max: Nv $($furRes.MaxLevel)/10 | Estab. Termica: $($furRes.GpuThermalStabilityPct)%" } else { "<strong>FurBench Embutido:</strong> $([System.Net.WebUtility]::HtmlEncode($furRes.Notes))" })
     </p>
@@ -7100,8 +7528,8 @@ if (-not $SomenteAuditoria) {
 
     $cleanupUsersHtml = ""
     foreach ($up in $CleanupSummary.UserProfiles) {
-        $uBadgeBg = if (-not $up.AccessGranted) { "rgba(245,158,11,0.14)" } elseif ($up.IsCurrentUser) { "rgba(56,189,248,0.14)" } else { "rgba(34,197,94,0.14)" }
-        $uBadgeCor = if (-not $up.AccessGranted) { "#F59E0B" } elseif ($up.IsCurrentUser) { "#38BDF8" } else { "#22C55E" }
+        $uBadgeBg = if (-not $up.AccessGranted) { "rgba(251,146,60,0.16)" } elseif ($up.IsCurrentUser) { "rgba(94,234,212,0.14)" } else { "rgba(52,211,153,0.14)" }
+        $uBadgeCor = if (-not $up.AccessGranted) { "#FB923C" } elseif ($up.IsCurrentUser) { "#5EEAD4" } else { "#34D399" }
         $uStLbl = if (-not $up.AccessGranted) { "ACESSO NEGADO (SEM ADMIN)" } elseif ($up.IsCurrentUser) { "ATUAL (LIMPO)" } else { "OUTRO PERFIL (LIMPO)" }
         $cleanupUsersHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($up.UserName))</strong></td><td><span class='badge' style='background:$uBadgeBg;color:$uBadgeCor;'>$uStLbl</span></td><td>$([System.Net.WebUtility]::HtmlEncode($up.StatusNote))</td><td>$($up.FilesRemoved)</td><td>$($up.MBFreed) MB</td><td>$($up.SkippedLocked)</td></tr>`n"
     }
@@ -7136,24 +7564,26 @@ if (-not $SomenteAuditoria) {
         $lifeStr = if ($dd.VidaUtilPct -ge 0) { "$($dd.VidaUtilPct)% restante" } else { "N/D (sem Admin)" }
         $hrsStr  = if ($dd.HorasLigado -ge 0) { "$($dd.HorasLigado) h" } else { "N/D" }
         $tmpStr  = if ($dd.TempC -ge 15.0) { "$(Fmt-Inv $dd.TempC 1) &deg;C" } else { "N/D" }
-        $diskHealthRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($dd.Nome))</strong><br><span style='font-size:11.5px;color:#94A3B8;'>$($dd.Barramento) | $($dd.TamanhoGB) GB | $($dd.GravadoInfo)</span></td><td>$($dd.HealthWin)</td><td><strong>$lifeStr</strong></td><td>$($dd.ErrosSMART)</td><td>$hrsStr</td><td>$tmpStr</td></tr>`n"
+        $diskHealthRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($dd.Nome))</strong><br><span style='font-size:12px;color:#89AE9A;'>$($dd.Barramento) | $($dd.TamanhoGB) GB | $($dd.GravadoInfo)</span></td><td>$($dd.HealthWin)</td><td><strong>$lifeStr</strong></td><td>$($dd.ErrosSMART)</td><td>$hrsStr</td><td>$tmpStr</td></tr>`n"
     }
     if ([string]::IsNullOrEmpty($diskHealthRowsHtml)) {
         $diskHealthRowsHtml = "<tr><td colspan='6'>Informacoes fisicas SMART indisponiveis.</td></tr>"
     }
-    $ssdBadgeBg = if ($StorageBat.DiskHealthStatus -eq "CRITICO") { "rgba(239,68,68,0.16)" } elseif ($StorageBat.DiskHealthStatus -eq "ATENCAO") { "rgba(245,158,11,0.16)" } else { "rgba(34,197,94,0.16)" }
+    $ssdStatusHex = Get-LightSafeHex $StorageBat.DiskHealthColor
+    $batStatusHex = Get-LightSafeHex $StorageBat.BatteryColor
+    $ssdBadgeBg = if ($StorageBat.DiskHealthStatus -eq "CRITICO") { "rgba(248,113,113,0.16)" } elseif ($StorageBat.DiskHealthStatus -eq "ATENCAO") { "rgba(251,146,60,0.16)" } else { "rgba(52,211,153,0.14)" }
     $batBoxHtml = if ($StorageBat.HasBattery) {
         $batLifeStr = if ($StorageBat.BatteryHealthPct -ge 0) { "$(Fmt-Inv $StorageBat.BatteryHealthPct 1)%" } else { "N/D" }
         $cycStr = if ($StorageBat.BatteryCycles -ge 0) { "$($StorageBat.BatteryCycles)" } else { "N/D" }
-        "<div style='margin-top:12px;padding:12px 14px;background:#0B111B;border:1px solid #1E293B;border-radius:8px;'><strong>Saude da Bateria (Notebook):</strong> <span class='badge' style='background:rgba(56,189,248,0.14);color:$($StorageBat.BatteryColor);'>$($StorageBat.BatteryStatus) ($batLifeStr)</span> &nbsp;|&nbsp; Ciclos: <strong>$cycStr</strong> &nbsp;|&nbsp; Capacidade Atual/Fabrica: <strong>$($StorageBat.BatteryFullMwh) / $($StorageBat.BatteryDesignMwh) mWh</strong></div>"
+        "<div style='margin-top:12px;padding:12px 14px;background:rgba(7,22,16,0.74);border:1px solid rgba(62,107,85,0.45);border-radius:10px;'><strong>Saude da Bateria (Notebook):</strong> <span class='badge' style='background:rgba(52,211,153,0.14);color:$batStatusHex;'>$($StorageBat.BatteryStatus) ($batLifeStr)</span> &nbsp;|&nbsp; Ciclos: <strong>$cycStr</strong> &nbsp;|&nbsp; Capacidade Atual/Fabrica: <strong>$($StorageBat.BatteryFullMwh) / $($StorageBat.BatteryDesignMwh) mWh</strong></div>"
     } else {
-        "<div style='margin-top:12px;padding:10px 14px;background:#0B111B;border:1px solid #1E293B;border-radius:8px;color:#94A3B8;font-size:12.5px;'><strong>Alimentacao / Bateria:</strong> Estacao Desktop em alimentacao AC direta (sem bateria interna).</div>"
+        "<div style='margin-top:12px;padding:10px 14px;background:rgba(7,22,16,0.74);border:1px solid rgba(62,107,85,0.45);border-radius:10px;color:#89AE9A;font-size:12.5px;'><strong>Alimentacao / Bateria:</strong> Estacao Desktop em alimentacao AC direta (sem bateria interna).</div>"
     }
     $storageBatHtml = @"
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid rgba(62,107,85,0.44);padding-bottom:9px;margin-bottom:12px;">
       <h2 style="margin:0;border:none;padding:0;">Saude do Armazenamento (SMART) &amp; Bateria</h2>
-      <span class="badge" style="background:$ssdBadgeBg;color:$($StorageBat.DiskHealthColor);">$($StorageBat.DiskHealthStatus)</span>
+      <span class="badge" style="background:$ssdBadgeBg;color:$ssdStatusHex;">$($StorageBat.DiskHealthStatus)</span>
     </div>
     <table>
       <thead><tr><th>Unidade Fisica</th><th>Status Windows</th><th>Vida Util SSD</th><th>Erros SMART</th><th>Horas Uso</th><th>Temp Atual</th></tr></thead>
@@ -7165,36 +7595,97 @@ if (-not $SomenteAuditoria) {
 
     $camTxt = if ($Compliance.CamerasCount -gt 0) { "$($Compliance.CamerasCount) ativa(s): " + (($Compliance.CamerasList | Select-Object -First 2) -join ", ") } else { "Nenhuma detectada" }
     $audTxt = if ($Compliance.AudioCount -gt 0) { "$($Compliance.AudioCount) dispositivo(s): " + (($Compliance.AudioList | Select-Object -First 3) -join ", ") } else { "Nenhum detectado" }
-    $gwTxt  = if ($Compliance.GatewayLatencyMs -ge 0) { "Gateway $($Compliance.GatewayIp): $($Compliance.GatewayLatencyMs) ms ($($Compliance.GatewayLossPct)% perda)" } else { "Gateway local nao respondeu / offline" }
-    $ramChColor = if ($Compliance.RamSingleAlert) { "#F59E0B" } else { "#22C55E" }
-    $netLinkColor = if ($Compliance.NetSlowAlert) { "#EF4444" } else { "#22C55E" }
+    $gwTxt  = if ($DeepInv.GwPingAvgMs -ge 0) { "GW $($DeepInv.GatewayIp): $($DeepInv.GwPingAvgMs)ms (Jit $($DeepInv.GwJitterMs)ms / Perda $($DeepInv.GwLossPct)%)" } elseif ($Compliance.GatewayLatencyMs -ge 0) { "Gateway $($Compliance.GatewayIp): $($Compliance.GatewayLatencyMs) ms ($($Compliance.GatewayLossPct)% perda)" } else { "Gateway local nao respondeu / offline" }
+    $ramChColor = if ($Compliance.RamSingleAlert) { "#FB923C" } else { "#34D399" }
+    $netLinkColor = if ($Compliance.NetSlowAlert) { "#F87171" } else { "#34D399" }
     $complianceHtml = @"
   <div class="card">
     <h2>Auditoria de Conformidade Corporativa, Rede &amp; Perifericos</h2>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:0;">
       <div class="uso-item"><div class="kv-title">Canal da Memoria RAM</div><div class="kv-val" style="color:$ramChColor;font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus))</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))</div></div>
       <div class="uso-item"><div class="kv-title">Seguranca Hardware (TPM / Boot)</div><div class="kv-val" style="font-size:14.5px;">TPM: $([System.Net.WebUtility]::HtmlEncode($Compliance.TpmStatus))</div><div class="kv-sub">Secure Boot: <strong>$([System.Net.WebUtility]::HtmlEncode($Compliance.SecureBootStatus))</strong> | BitLocker C: <strong>$([System.Net.WebUtility]::HtmlEncode($Compliance.BitLockerStatus))</strong></div></div>
-      <div class="uso-item"><div class="kv-title">Protecao &amp; Licenca Windows</div><div class="kv-val" style="color:$(if($Compliance.AvProtected){'#22C55E'}else{'#EF4444'});font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.AvSummary))</div><div class="kv-sub">Windows: $([System.Net.WebUtility]::HtmlEncode($Compliance.WinActivationStatus))</div></div>
+      <div class="uso-item"><div class="kv-title">Protecao &amp; Licenca Windows</div><div class="kv-val" style="color:$(if($Compliance.AvProtected){'#34D399'}else{'#F87171'});font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.AvSummary))</div><div class="kv-sub">Windows: $([System.Net.WebUtility]::HtmlEncode($Compliance.WinActivationStatus))</div></div>
       <div class="uso-item"><div class="kv-title">Link de Rede &amp; Latencia</div><div class="kv-val" style="color:$netLinkColor;font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($Compliance.NetLinkSummary))</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($gwTxt))</div></div>
       <div class="uso-item"><div class="kv-title">Perifericos Home Office / Teams</div><div class="kv-val" style="font-size:14.5px;">Cam: $($Compliance.CamerasCount) | Audio: $($Compliance.AudioCount)</div><div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($camTxt))<br>$([System.Net.WebUtility]::HtmlEncode($audTxt))</div></div>
     </div>
   </div>
 "@
 
+    # Blocos: Inventario Profundo (GLPI/EDID/RAM Slots) + Rede/Wi-Fi + Bancada Perifericos
+    $ramSlotRowsHtml = ""
+    foreach ($rs in $DeepInv.RamSlots) {
+        $occBadge = if ($rs.Occupied) { "<span class='badge' style='background:rgba(52,211,153,0.14);color:#34D399;'>OCUPADO</span>" } else { "<span class='badge' style='background:rgba(232,193,90,0.16);color:#E8C15A;'>LIVRE (UPGRADE)</span>" }
+        $capCell = if ($rs.Occupied) { "$($rs.CapacityGB) GB $($rs.Type) @ $($rs.SpeedMhz) MHz" } else { "Slot Vazio" }
+        $ramSlotRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($rs.Locator))</strong></td><td>$occBadge</td><td>$capCell</td><td>$([System.Net.WebUtility]::HtmlEncode($rs.Manufacturer))</td><td style='font-family:Consolas,monospace;font-size:12px;'>$([System.Net.WebUtility]::HtmlEncode($rs.PartNumber))</td><td style='font-family:Consolas,monospace;font-size:12px;'>$([System.Net.WebUtility]::HtmlEncode($rs.SerialNumber))</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($ramSlotRowsHtml)) {
+        $ramSlotRowsHtml = "<tr><td colspan='6'>Informacoes detalhadas de slots SMBIOS indisponiveis.</td></tr>"
+    }
+
+    $monRowsHtml = ""
+    foreach ($mn in $DeepInv.Monitors) {
+        $monRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($mn.Manufacturer))</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($mn.Model))</td><td style='font-family:Consolas,monospace;'>$([System.Net.WebUtility]::HtmlEncode($mn.SerialNumber))</td><td style='font-family:Consolas,monospace;'>$([System.Net.WebUtility]::HtmlEncode($mn.Resolution))</td></tr>`n"
+    }
+    if ([string]::IsNullOrEmpty($monRowsHtml)) {
+        $monRowsHtml = "<tr><td colspan='4'>Nenhum monitor EDID detectado localmente.</td></tr>"
+    }
+
+    $pnpErrTxt = if ($DeepInv.PnpErrors.Count -gt 0) {
+        "<div class='alert-warn' style='margin-top:10px;margin-bottom:0;'><strong>Dispositivos com Erro no Gerenciador ($($DeepInv.PnpErrors.Count)):</strong> " + ((@($DeepInv.PnpErrors | ForEach-Object { "$($_.Name) (Cod $($_.ErrorCode))" })) -join "; ") + "</div>"
+    } else {
+        "<div class='alert-ok' style='margin-top:10px;margin-bottom:0;'><strong>Gerenciador de Dispositivos:</strong> 0 dispositivos com codigo de erro (<code>ConfigManagerErrorCode != 0</code>).</div>"
+    }
+
+    $deepInventoryHtml = @"
+  <div class="card">
+    <h2>Inventario Profundo (TI / GLPI), Firmware BIOS e Planejamento de Upgrade</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:12px;">
+      <div class="uso-item"><div class="kv-title">Equipamento</div><div class="kv-val" style="font-size:14.5px;">$([System.Net.WebUtility]::HtmlEncode($DeepInv.Vendor)) · $([System.Net.WebUtility]::HtmlEncode($DeepInv.Model))</div><div class="kv-sub">Placa-Mae: $([System.Net.WebUtility]::HtmlEncode($DeepInv.BoardName))</div></div>
+      <div class="uso-item"><div class="kv-title">Service Tag / Numero de Serie</div><div class="kv-val" style="font-size:15px;color:#E8C15A;font-family:Consolas,monospace;">$([System.Net.WebUtility]::HtmlEncode($DeepInv.ServiceTag))</div><div class="kv-sub">UUID: $([System.Net.WebUtility]::HtmlEncode($DeepInv.UUID))</div></div>
+      <div class="uso-item"><div class="kv-title">Versao e Data da BIOS</div><div class="kv-val" style="font-size:14.5px;color:$(if($DeepInv.BiosOutdated){'#FB923C'}else{'#34D399'});">$([System.Net.WebUtility]::HtmlEncode($DeepInv.BiosVersion)) ($([System.Net.WebUtility]::HtmlEncode($DeepInv.BiosDate)))</div><div class="kv-sub">Idade estimada: $($DeepInv.BiosAgeYears) ano(s)</div></div>
+      <div class="uso-item"><div class="kv-title">Capacidade &amp; Slots de RAM</div><div class="kv-val" style="font-size:14.5px;">$($DeepInv.RamInstalledGB) GB instalados ($($DeepInv.RamOccupiedSlots)/$($DeepInv.RamTotalSlots) slots)</div><div class="kv-sub">Livres: <strong>$($DeepInv.RamFreeSlots)</strong> | Max Placa: $($DeepInv.RamMaxCapGB) GB</div></div>
+    </div>
+    <h3 style="font-size:12px;color:#89AE9A;margin:10px 0 6px 0;font-family:Consolas,monospace;text-transform:uppercase;">Mapa Slot-a-Slot de Memoria RAM</h3>
+    <table>
+      <thead><tr><th>Slot</th><th>Estado</th><th>Modulo</th><th>Fabricante JEDEC</th><th>Part Number</th><th>Serial</th></tr></thead>
+      <tbody>$ramSlotRowsHtml</tbody>
+    </table>
+    <h3 style="font-size:12px;color:#89AE9A;margin:14px 0 6px 0;font-family:Consolas,monospace;text-transform:uppercase;">Monitores Conectados (Leitura Direta EDID)</h3>
+    <table>
+      <thead><tr><th>Fabricante</th><th>Modelo</th><th>Serial EDID</th><th>Resolucao Atual</th></tr></thead>
+      <tbody>$monRowsHtml</tbody>
+    </table>
+    $pnpErrTxt
+  </div>
+"@
+
+    $deepNetworkBenchHtml = @"
+  <div class="card">
+    <h2>Auditoria Avancada de Rede, Wi-Fi, Qualidade ICMP &amp; Bancada de Perifericos</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:0;">
+      <div class="uso-item"><div class="kv-title">MAC Address &amp; IP Principal</div><div class="kv-val" style="font-size:14.5px;font-family:Consolas,monospace;color:#E8C15A;">$([System.Net.WebUtility]::HtmlEncode($DeepInv.MacPrincipal))</div><div class="kv-sub">IPv4: $([System.Net.WebUtility]::HtmlEncode($DeepInv.Ipv4Principal)) | DNS: $([System.Net.WebUtility]::HtmlEncode($DeepInv.DnsPrincipal))</div></div>
+      <div class="uso-item"><div class="kv-title">VPN Corporativa &amp; Proxy</div><div class="kv-val" style="font-size:14px;">$([System.Net.WebUtility]::HtmlEncode($DeepInv.VpnResumo))</div><div class="kv-sub">Proxy: $([System.Net.WebUtility]::HtmlEncode($DeepInv.ProxySummary))</div></div>
+      <div class="uso-item"><div class="kv-title">Auditoria Wi-Fi</div><div class="kv-val" style="font-size:14px;color:$(if($DeepInv.WifiBandAlert){'#FB923C'}else{'#E9F7D9'});">$([System.Net.WebUtility]::HtmlEncode($DeepInv.WifiResumo))</div><div class="kv-sub">$(if($DeepInv.WifiBandAlert){'Alerta: operando em 2,4 GHz — priorize 5 GHz'}else{'Diagnostico de banda/sinal sem fio'})</div></div>
+      <div class="uso-item"><div class="kv-title">Qualidade Externa ($($DeepInv.ExtTarget)) &amp; DNS</div><div class="kv-val" style="font-size:14.5px;color:$(if($DeepInv.ExtLossPct -gt 0){'#FB923C'}else{'#34D399'});">$(if($DeepInv.ExtPingAvgMs -ge 0){"$($DeepInv.ExtPingAvgMs) ms (Jit $($DeepInv.ExtJitterMs)ms)"}else{"Sem resposta"})</div><div class="kv-sub">Perda: $($DeepInv.ExtLossPct)% | Resolucao DNS: $(if($DeepInv.DnsLookupMs -ge 0){"$($DeepInv.DnsLookupMs) ms"}else{"N/D"})</div></div>
+      <div class="uso-item"><div class="kv-title">Checklist de Bancada (Perifericos)</div><div class="kv-val" style="font-size:14px;">$([System.Net.WebUtility]::HtmlEncode($DeepInv.BenchSummary))</div><div class="kv-sub">Webcam, Microfone, Audio L/R, Tela e Teclado</div></div>
+    </div>
+  </div>
+"@
+
     $startupRowsHtml = ""
     foreach ($si in $Compliance.StartupItems) {
-        $startupRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($si.Nome))</strong></td><td style='font-size:12px;color:#94A3B8;'>$([System.Net.WebUtility]::HtmlEncode($si.Localizacao))</td><td style='font-size:12px;color:#CBD5E1;word-break:break-all;'>$([System.Net.WebUtility]::HtmlEncode($si.Comando))</td></tr>`n"
+        $startupRowsHtml += "<tr><td><strong>$([System.Net.WebUtility]::HtmlEncode($si.Nome))</strong></td><td style='font-size:12px;color:#89AE9A;'>$([System.Net.WebUtility]::HtmlEncode($si.Localizacao))</td><td style='font-size:12px;color:#CCE3BA;word-break:break-all;'>$([System.Net.WebUtility]::HtmlEncode($si.Comando))</td></tr>`n"
     }
     if ([string]::IsNullOrEmpty($startupRowsHtml)) {
         $startupRowsHtml = "<tr><td colspan='3'>Nenhum programa listado no Startup WMI.</td></tr>"
     }
     $startupHtml = @"
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1E293B;padding-bottom:9px;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid rgba(62,107,85,0.44);padding-bottom:9px;margin-bottom:12px;">
       <h2 style="margin:0;border:none;padding:0;">Programas na Inicializacao do Windows (Startup)</h2>
-      <span class="badge" style="background:rgba(56,189,248,0.14);color:$(if($Compliance.StartupCount -ge 12){'#F59E0B'}else{'#38BDF8'});">$($Compliance.StartupCount) item(ns)</span>
+      <span class="badge" style="background:rgba(62,107,85,0.28);color:$(if($Compliance.StartupCount -ge 12){'#FB923C'}else{'#E8C15A'});">$($Compliance.StartupCount) item(ns)</span>
     </div>
-    <div style="max-height:240px;overflow-y:auto;border:1px solid #1E293B;border-radius:8px;">
+    <div style="max-height:240px;overflow-y:auto;border:1px solid rgba(62,107,85,0.45);border-radius:10px;background:rgba(7,22,16,0.70);">
       <table>
         <thead><tr><th>Programa</th><th>Origem</th><th>Comando Executado no Boot</th></tr></thead>
         <tbody>$startupRowsHtml</tbody>
@@ -7203,8 +7694,8 @@ if (-not $SomenteAuditoria) {
   </div>
 "@
 
-    $stBadgeColor = if ($TipoEstacao -eq "Desktop") { "#38BDF8" } else { "#A78BFA" }
-    $mdBadgeColor = if ($SomenteAuditoria) { "#38BDF8" } elseif ($Modo -eq "Pesado") { "#F97316" } else { "#22C55E" }
+    $stBadgeColor = if ($TipoEstacao -eq "Desktop") { "#E8C15A" } else { "#5EEAD4" }
+    $mdBadgeColor = if ($SomenteAuditoria) { "#5EEAD4" } elseif ($Modo -eq "Pesado") { "#F97316" } else { "#E8C15A" }
 
     $ativoLineParts = @()
     if (-not [string]::IsNullOrWhiteSpace($Patrimonio)) { $ativoLineParts += "Patrimonio: <strong>$([System.Net.WebUtility]::HtmlEncode($Patrimonio))</strong>" }
@@ -7216,34 +7707,34 @@ if (-not $SomenteAuditoria) {
 @"
       <div style="text-align:center;">$svgGauge</div>
       <div class="score-box">
-        <div class="score-num" style="color:#38BDF8;">$ScoreCorporativo<span style="font-size:14px;color:#64748B;">/100</span></div>
+        <div class="score-num" style="color:#5EEAD4;">$ScoreCorporativo<span style="font-size:14px;color:#89AE9A;">/100</span></div>
         <div class="score-lbl">Nota Corporativa</div>
       </div>
       <div class="score-box">
-        <div class="score-num" style="color:#22C55E;">$($stressSum.AvgLoadPct)%</div>
+        <div class="score-num" style="color:#E8C15A;">$($stressSum.AvgLoadPct)%</div>
         <div class="score-lbl">Teto Sustentavel</div>
       </div>
       <div class="score-box">
-        <div class="score-num" style="color:#FB923C;">$(if ($officialFurRes.Executed -and $officialFurRes.Score -gt 0) { $officialFurRes.Score } elseif ($furRes.Success) { $furRes.FurScore } else { "-" })</div>
+        <div class="score-num" style="color:#E9F7D9;">$(if ($officialFurRes.Executed -and $officialFurRes.Score -gt 0) { $officialFurRes.Score } elseif ($furRes.Success) { $furRes.FurScore } else { "-" })</div>
         <div class="score-lbl">$(if ($officialFurRes.Executed) { "FurMark 2 Pts" } else { "FurBench Pts" })</div>
       </div>
       <div class="score-box">
-        <div class="score-num" style="color:$($ThermalSummary.StatusColor);">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
+        <div class="score-num" style="color:$thermStatusHex;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
         <div class="score-lbl">$(if ($ThermalSummary.AnySensorAvailable) { "Pico ($($ThermalSummary.PeakComponent))" } else { "Pico Termico" })</div>
       </div>
 "@
     } else {
 @"
       <div class="score-box">
-        <div class="score-num" style="color:$($WinHealth.StatusColor);font-size:20px;">$($WinHealth.Status)</div>
+        <div class="score-num" style="color:$win7dStatusHex;font-size:20px;">$($WinHealth.Status)</div>
         <div class="score-lbl">Windows 7d + WHEA</div>
       </div>
       <div class="score-box">
-        <div class="score-num" style="color:$($StorageBat.DiskHealthColor);font-size:20px;">$($StorageBat.DiskHealthStatus)</div>
+        <div class="score-num" style="color:$ssdStatusHex;font-size:20px;">$($StorageBat.DiskHealthStatus)</div>
         <div class="score-lbl">$(if ($StorageBat.DiskRemainingLifePct -ge 0) { "SSD ($($StorageBat.DiskRemainingLifePct)% Vida)" } else { "SSD SMART" })</div>
       </div>
       <div class="score-box">
-        <div class="score-num" style="color:$($ThermalSummary.StatusColor);font-size:22px;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
+        <div class="score-num" style="color:$thermStatusHex;font-size:22px;">$(if ($ThermalSummary.AnySensorAvailable) { "$(Fmt-Inv $ThermalSummary.PeakOverallC 1)&deg;C" } else { "N/D" })</div>
         <div class="score-lbl">Temp Atual (&deg;C)</div>
       </div>
 "@
@@ -7260,7 +7751,7 @@ if (-not $SomenteAuditoria) {
 
   <div class="card">
     <h2>Classificacao de Adequacao por Perfil Operacional (0 a 100)</h2>
-    <p style="margin:0 0 6px 0;font-size:13.5px;color:#F2F1EE;line-height:1.55;background:#060607;padding:12px 14px;border:1px solid rgba(242,241,238,0.16);">
+    <p style="margin:0 0 6px 0;font-size:13.5px;color:#E9F7D9;line-height:1.55;background:rgba(7,22,16,0.74);padding:12px 14px;border:1px solid rgba(62,107,85,0.45);border-radius:10px;">
       $([System.Net.WebUtility]::HtmlEncode($ResumoUsoCorporativo))
     </p>
     <div class="uso-grid">
@@ -7303,18 +7794,18 @@ if (-not $SomenteAuditoria) {
   <div class="card">
     <h2>Graficos do Estresse Adaptativo (Tempo Real &mdash; Malha Fechada)</h2>
     <div class="legend">
-      <span class="dot" style="background:#38BDF8;"></span><strong>Carga Alvo Adaptativa (%)</strong> &nbsp;&nbsp;
-      <span class="dot" style="background:#22C55E;"></span><strong>Vazao / Throughput Normalizado (%)</strong> &nbsp;|&nbsp;
+      <span class="dot" style="background:#5EEAD4;"></span><strong>Carga Alvo Adaptativa (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#E8C15A;"></span><strong>Vazao / Throughput Normalizado (%)</strong> &nbsp;|&nbsp;
       Estabilidade Termica: <strong>$($stressSum.ThermalStabilityPct)%</strong> | Pico Ops/s: <strong>$($stressSum.PeakOpsPerSec)</strong>
     </div>
     $svgChart1
     <div class="legend" style="margin-top:14px;">
-      <span class="dot" style="background:#38BDF8;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
-      <span class="dot" style="background:#C084FC;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
-      <span class="dot" style="background:#EF4444;"></span><strong>Latencia / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
+      <span class="dot" style="background:#E8C15A;"></span><strong>Uso Real de CPU (%)</strong> &nbsp;&nbsp;
+      <span class="dot" style="background:#5EEAD4;"></span><strong>Uso Real de RAM (%)</strong> (Pico: $($stressSum.PeakRamMB) MB / $($stressSum.MaxRamPct)%) &nbsp;&nbsp;
+      <span class="dot" style="background:#F87171;"></span><strong>Latencia / Jitter (&gt;140ms)</strong> (Pior: $($stressSum.WorstJitterMs) ms | Max Disco: $($stressSum.MaxDiskOpMs) ms)
     </div>
     $svgChart2
-    <h3 style="font-size:12px;color:#9B9A9A;margin:14px 0 4px 0;font-family:Consolas,monospace;text-transform:uppercase;">Registro de Decisoes do Controlador Adaptativo</h3>
+    <h3 style="font-size:12px;color:#89AE9A;margin:14px 0 4px 0;font-family:Consolas,monospace;text-transform:uppercase;">Registro de Decisoes do Controlador Adaptativo</h3>
     <ul class="log-list">$eventsHtml</ul>
   </div>
 
@@ -7329,11 +7820,11 @@ if (-not $SomenteAuditoria) {
         <tr><td><strong>Filtro Imagem 4K</strong></td><td><strong>$($imgRes.MegaPixelsPerSec) MP/s</strong></td><td>Gaussian Blur 5x5 + Sobel em $($imgRes.Width)x$($imgRes.Height) ($($imgRes.ElapsedSeconds) s)</td><td>-</td></tr>
         <tr><td><strong>Criptografia &amp; GZip ($($cryRes.DataMB) MB)</strong></td><td><strong>AES $($cryRes.AesMBs) MB/s</strong></td><td>SHA-256: $($cryRes.Sha256MBs) MB/s | GZip: $($cryRes.GzipMBs) MB/s</td><td>-</td></tr>
         <tr><td><strong>ERP Sort + Regex</strong></td><td><strong>$($erpRes.Score) pts</strong></td><td>$($erpRes.ItemCount) registros ordenados/filtrados em $($erpRes.ElapsedSeconds) s</td><td>-</td></tr>
-        <tr><td><strong>GPU FurBench OpenGL</strong></td><td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td><td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td><td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#F96E46;"></div></div></td></tr>
+        <tr><td><strong>GPU FurBench OpenGL</strong></td><td><strong>$(if ($furRes.Success) { "$($furRes.FurScore) pts ($($furRes.AvgFps) FPS)" } else { "Indisponivel" })</strong></td><td>$(if ($furRes.Success) { "$([System.Net.WebUtility]::HtmlEncode($furRes.Renderer)) | $($furRes.Width)x$($furRes.Height) | Nv Max $($furRes.MaxLevel)/10 | 1% Low $($furRes.P1LowFps) FPS" } else { [System.Net.WebUtility]::HtmlEncode($furRes.Notes) })</td><td>$(Fmt-Inv $normGpu 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normGpu 0)%;background:#FB923C;"></div></div></td></tr>
         <tr><td><strong>GPU FurMark 2 Oficial</strong></td><td><strong>$(if ($officialFurRes.Executed) { "$($officialFurRes.Score) pts ($($officialFurRes.AvgFps) FPS)" } else { "Pulada/Ausente" })</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($officialFurRes.Summary))</td><td>-</td></tr>
         <tr><td><strong>GPU 3D DirectX (WPF)</strong></td><td><strong>$($gpu3dRes.MaxFluidTriangles) tris fluidos</strong></td><td>$([System.Net.WebUtility]::HtmlEncode($gpu3dSummaryTxt))</td><td>-</td></tr>
-        <tr><td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td><td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td><td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td><td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#9B7BFF;"></div></div></td></tr>
-        <tr><td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td><td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td><td>Modo: $cacheMode</td><td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#22C55E;"></div></div></td></tr>
+        <tr><td><strong>Memoria RAM ($($ramRes.BufferMB) MB)</strong></td><td><strong>Copy $($ramRes.CopyGBs) GB/s | $($ramRes.LatencyNs) ns</strong></td><td>Leitura: $($ramRes.ReadGBs) GB/s | Gravacao: $($ramRes.WriteGBs) GB/s</td><td>$(Fmt-Inv $normRam 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normRam 0)%;background:#5EEAD4;"></div></div></td></tr>
+        <tr><td><strong>Disco C: Sequencial ($($diskRes.SeqSizeMB) MB)</strong></td><td><strong>Read $($diskRes.SeqReadMBs) MB/s | Write $($diskRes.SeqWriteMBs) MB/s</strong></td><td>Modo: $cacheMode</td><td rowspan="3">$(Fmt-Inv $normDisk 0) / 100<div class="bar-wrap"><div class="bar-fill" style="width:$(Fmt-Inv $normDisk 0)%;background:#E8C15A;"></div></div></td></tr>
         <tr><td><strong>Disco C: Random 4K (QD1 / QD8 / DB)</strong></td><td><strong>QD8 R $($diskRes.RandReadQd8IOPS) / W $($diskRes.RandWriteQd8IOPS) IOPS</strong></td><td>QD1 R $($diskRes.RandReadIOPS) / W $($diskRes.RandWriteIOPS) IOPS | Misto 70/30 DB: $($diskRes.MixedDbIOPS) IOPS</td></tr>
         <tr><td><strong>Rajada Arquivos Pequenos</strong></td><td><strong>$($diskRes.SmallFilesPerSec) arqs/s</strong></td><td>$($diskRes.SmallFilesCount) arquivos em $($diskRes.SmallFilesSeconds) s</td></tr>
       </tbody>
@@ -7344,7 +7835,7 @@ if (-not $SomenteAuditoria) {
 
   <div class="card">
     <h2>Otimizacao Aplicada Antes do Ensaio (Higienizacao Multi-Usuario + Energia)</h2>
-    <p style="margin:0 0 10px 0;font-size:13.5px;color:#F2F1EE;">
+    <p style="margin:0 0 10px 0;font-size:13.5px;color:#E9F7D9;">
       <strong>Energia:</strong> $([System.Net.WebUtility]::HtmlEncode($PowerPlanAntes)) &rarr; <strong>$([System.Net.WebUtility]::HtmlEncode($PowerPlanDepois))</strong> ($([System.Net.WebUtility]::HtmlEncode($PowerActionStatus)))<br>
       <strong>Higienizacao Segura:</strong> $($CleanupSummary.TotalFilesRemoved) arquivos removidos (<strong>$($CleanupSummary.TotalMBFreed) MB liberados</strong>) em <strong>$($CleanupSummary.ProfilesCleaned)/$($CleanupSummary.ProfilesScanned) perfis</strong> | $($CleanupSummary.TotalSkipped) em uso ignorados &mdash; <em>$([System.Net.WebUtility]::HtmlEncode($CleanupStatusNote))</em>
     </p>
@@ -7353,7 +7844,7 @@ if (-not $SomenteAuditoria) {
       <thead><tr><th>Categoria Limpa</th><th>Arquivos Removidos</th><th>Espaco Liberado</th><th>Em Uso (Pulados)</th></tr></thead>
       <tbody>$cleanupRowsHtml</tbody>
     </table>
-    <h3 style="font-size:12px;color:#9B9A9A;margin:16px 0 8px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Perfis de Usuario Analisados (C:\Users\*)</h3>
+    <h3 style="font-size:12px;color:#89AE9A;margin:16px 0 8px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Perfis de Usuario Analisados (C:\Users\*)</h3>
     <table>
       <thead><tr><th>Usuario</th><th>Tipo / Acesso</th><th>Observacao</th><th>Removidos</th><th>Liberado</th><th>Em Uso</th></tr></thead>
       <tbody>$cleanupUsersHtml</tbody>
@@ -7363,13 +7854,13 @@ if (-not $SomenteAuditoria) {
     } else {
         $benchTopBannerAndUsoHtml = @"
   <div class="alert-ok">
-    <strong>Auditoria Preventiva (Modo Raio-X):</strong> Coleta rapida de estabilidade Windows (7 dias + WHEA), saude SMART SSD, Bateria, Temperatura, Conformidade TI e Rede sem estresse termico nem higienizacao (Concluido em $TotalDurSec s).
+    <strong>Auditoria Preventiva (Modo Raio-X):</strong> Coleta rapida de estabilidade Windows (7 dias + WHEA), saude SMART SSD, Bateria, Temperatura, Inventario Profundo (GLPI/EDID/RAM), Rede/Wi-Fi e Conformidade sem estresse termico nem higienizacao (Concluido em $TotalDurSec s).
   </div>
 "@
         $benchMidAndBottomHtml = @"
   <div class="card">
-    <h2>04 / Protocolo de Ensaios de Desempenho</h2>
-    <p style="margin:0;color:#9B9A9A;font-size:13.5px;">Esta auditoria foi executada no protocolo <strong>Diagnostico Rapido (Raio-X)</strong>. Ensaios de estresse em CPU, GPU, RAM, disco e higienizacao nao sao aplicados neste modo preventivo.</p>
+    <h2>06 / Protocolo de Ensaios de Desempenho</h2>
+    <p style="margin:0;color:#89AE9A;font-size:13.5px;">Esta auditoria foi executada no protocolo <strong>Diagnostico Rapido (Raio-X)</strong>. Ensaios de estresse em CPU, GPU, RAM, disco e higienizacao nao sao aplicados neste modo preventivo.</p>
   </div>
 "@
     }
@@ -7384,74 +7875,88 @@ if (-not $SomenteAuditoria) {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>FURYBENCH PRO v5.0 - $Hostname ($TipoEstacao / $ModoExecucao)</title>
+<title>FURYBENCH PRO - $Hostname ($TipoEstacao / $ModoExecucao)</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #121316; color: #F2F1EE; margin: 0; padding: 20px 24px 40px 24px; }
-  .wrap { max-width: 1220px; margin: 0 auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: rgba(7,22,16,0.65); }
+  ::-webkit-scrollbar-thumb { background: rgba(62,107,85,0.65); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(232,193,90,0.65); }
+  html, body { min-height: 100%; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: linear-gradient(155deg, #071610 0%, #0B1F17 48%, #102B20 100%) fixed; color: #CCE3BA; margin: 0; padding: 20px 24px 40px 24px; position: relative; }
+  .sky-backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .cloud-puff { position: absolute; border-radius: 50%; background: radial-gradient(circle, rgba(62,107,85,0.42) 0%, rgba(232,193,90,0.10) 55%, rgba(11,31,23,0) 76%); filter: blur(58px); }
+  .puff-1 { width: 520px; height: 240px; top: -60px; left: -90px; }
+  .puff-2 { width: 620px; height: 290px; top: 8%; right: -120px; background: radial-gradient(circle, rgba(232,193,90,0.16) 0%, rgba(62,107,85,0.22) 55%, rgba(11,31,23,0) 76%); }
+  .puff-3 { width: 560px; height: 260px; bottom: -70px; left: 22%; }
+  .puff-4 { width: 460px; height: 220px; top: 44%; left: 32%; opacity: .65; background: radial-gradient(circle, rgba(62,107,85,0.34) 0%, rgba(11,31,23,0) 74%); }
+  .cursor-glow { position: fixed; top: 0; left: 0; width: 520px; height: 520px; margin-left: -260px; margin-top: -260px; border-radius: 50%; pointer-events: none; z-index: 0; opacity: 0; background: radial-gradient(circle, rgba(232,193,90,0.13) 0%, rgba(233,247,217,0.055) 28%, rgba(62,107,85,0.04) 52%, rgba(11,31,23,0) 74%); filter: blur(28px); transform: translate3d(-999px,-999px,0); transition: opacity .45s ease; will-change: transform, opacity; }
+  .cursor-glow.is-active { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .cursor-glow { display: none !important; } }
+  .wrap { max-width: 1220px; margin: 0 auto; position: relative; z-index: 1; }
   .mono { font-family: 'Consolas', 'Cascadia Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: .09em; }
-  .slide-nav-bar { position: sticky; top: 0; z-index: 50; background: rgba(10,11,13,0.95); backdrop-filter: blur(8px); border: 1px solid rgba(242,241,238,0.16); padding: 10px 14px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
-  .nav-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-  .tab-btn { background: #121316; color: #9B9A9A; border: 1px solid rgba(242,241,238,0.18); border-radius: 0; padding: 7px 11px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; cursor: pointer; }
-  .tab-btn:hover { border-color: #FFFFFF; color: #FFFFFF; }
-  .tab-btn.active { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
+  .slide-nav-bar { position: sticky; top: 10px; z-index: 50; background: rgba(14,38,28,0.82); backdrop-filter: blur(14px) saturate(160%); border: 1px solid rgba(62,107,85,0.58); border-radius: 14px; box-shadow: 0 12px 32px rgba(4,12,9,0.50); padding: 10px 14px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+  .nav-tabs { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .tab-btn { background: rgba(24,56,43,0.86); color: #CCE3BA; border: 1px solid rgba(240,246,238,0.30); border-radius: 9px; padding: 7px 11px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; transition: transform .16s ease, background .16s ease, border-color .16s ease, color .16s ease; }
+  .tab-btn:hover { background: rgba(33,72,56,0.95); color: #E9F7D9; border-color: #E8C15A; transform: translateY(-1px); }
+  .tab-btn.active { background: #E8C15A; color: #0B1F17; border-color: #E8C15A; box-shadow: 0 4px 14px rgba(232,193,90,0.30); }
   .search-box { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 260px; max-width: 440px; }
-  .search-box input { flex: 1; background: #060607; color: #FFFFFF; border: 1px solid rgba(242,241,238,0.22); border-radius: 0; padding: 7px 10px; font-size: 12px; outline: none; }
-  .search-box input:focus { border-color: #74AAFF; }
-  .search-status { font-family: 'Consolas', monospace; font-size: 10.5px; color: #74AAFF; margin: 0 0 12px 0; display: none; padding: 6px 10px; background: #060607; border: 1px solid #2D81FF; }
-  .header { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; color: #F2F1EE; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
-  .header h1 { margin: 0 0 8px 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #FFFFFF; }
-  .header .sub { color: #9B9A9A; font-size: 12.5px; line-height: 1.55; }
-  .pill { display: inline-block; padding: 3px 9px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(242,241,238,0.22); background: #060607; }
-  .btn-top { display: inline-block; padding: 4px 11px; border-radius: 0; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; background: #121316; color: #F2F1EE; border: 1px solid rgba(242,241,238,0.4); text-decoration: none; vertical-align: middle; cursor: pointer; margin-right: 6px; }
-  .btn-top:hover { border-color: #FFFFFF; }
-  .btn-print { background: #FFFFFF; color: #0B0B0C; border-color: #FFFFFF; }
+  .search-box input { flex: 1; background: rgba(7,22,16,0.86); color: #E9F7D9; border: 1px solid rgba(240,246,238,0.30); border-radius: 9px; padding: 7px 10px; font-size: 12px; outline: none; }
+  .search-box input::placeholder { color: #89AE9A; }
+  .search-box input:focus { border-color: #E8C15A; background: #0B1F17; }
+  .search-status { font-family: 'Consolas', monospace; font-size: 10.5px; color: #E8C15A; margin: 0 0 12px 0; display: none; padding: 7px 12px; background: rgba(7,22,16,0.84); border: 1px solid rgba(232,193,90,0.42); border-radius: 10px; }
+  .header { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px) saturate(160%); border: 1px solid rgba(62,107,85,0.48); border-radius: 16px; box-shadow: 0 12px 32px rgba(4,12,9,0.48); color: #E9F7D9; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
+  .header h1 { margin: 0 0 8px 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #E9F7D9; }
+  .header .sub { color: #89AE9A; font-size: 12.5px; line-height: 1.55; }
+  .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; margin-right: 6px; border: 1px solid rgba(62,107,85,0.62); background: rgba(7,22,16,0.80); }
+  .btn-top { display: inline-block; padding: 4px 11px; border-radius: 8px; font-family: 'Consolas', monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; background: rgba(24,56,43,0.86); color: #E9F7D9; border: 1px solid rgba(240,246,238,0.30); text-decoration: none; vertical-align: middle; cursor: pointer; margin-right: 6px; transition: transform .16s ease, border-color .16s ease, background .16s ease; }
+  .btn-top:hover { border-color: #E8C15A; background: rgba(33,72,56,0.95); transform: translateY(-1px); }
   .kpi-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .score-box { text-align: center; background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px 16px; min-width: 118px; }
-  .score-num { font-size: 27px; font-weight: 700; line-height: 1.05; color: #FFFFFF; }
-  .score-lbl { font-family: 'Consolas', monospace; font-size: 10px; color: #9B9A9A; margin-top: 6px; letter-spacing: .08em; text-transform: uppercase; }
+  .score-box { text-align: center; background: rgba(7,22,16,0.74); border: 1px solid rgba(62,107,85,0.52); border-radius: 12px; padding: 12px 16px; min-width: 118px; }
+  .score-num { font-size: 27px; font-weight: 800; line-height: 1.05; color: #E9F7D9; }
+  .score-lbl { font-family: 'Consolas', monospace; font-size: 10px; color: #89AE9A; margin-top: 6px; letter-spacing: .07em; text-transform: uppercase; }
   .slide-panel { display: none; }
   .slide-panel.active { display: block; }
   .all-mode .slide-panel { display: block; margin-bottom: 24px; }
-  .slide-hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(242,241,238,0.18); padding-bottom: 8px; margin-bottom: 16px; font-family: 'Consolas', monospace; font-size: 11.5px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .12em; }
-  .slide-hdr strong { color: #FFFFFF; }
-  .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1px; background: rgba(242,241,238,0.16); border: 1px solid rgba(242,241,238,0.16); margin-bottom: 16px; }
-  .health-card { background: #101014; padding: 18px 20px; }
-  .idx-badge { display: inline-block; padding: 3px 8px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; color: #0B0B0C; margin-right: 8px; }
+  .slide-hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(62,107,85,0.48); padding-bottom: 8px; margin-bottom: 16px; font-family: 'Consolas', monospace; font-size: 11.5px; color: #89AE9A; text-transform: uppercase; letter-spacing: .11em; }
+  .slide-hdr strong { color: #E9F7D9; }
+  .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .health-card { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px) saturate(160%); border: 1px solid rgba(62,107,85,0.48); border-radius: 14px; box-shadow: 0 10px 26px rgba(4,12,9,0.44); padding: 18px 20px; }
+  .idx-badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; color: #0B1F17; margin-right: 8px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
   .uso-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 10px; margin-top: 12px; }
-  .uso-item { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 12px 14px; }
-  .card { background: #101014; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; padding: 18px 20px; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: #FFFFFF; border-bottom: 1px solid rgba(242,241,238,0.16); padding-bottom: 9px; }
-  .card-good { background: #0C1510; border: 1px solid #166534; }
-  .card-bad  { background: #180E10; border: 1px solid #991B1B; }
-  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #F2F1EE; line-height: 1.65; }
+  .uso-item { background: rgba(7,22,16,0.74); border: 1px solid rgba(62,107,85,0.45); border-radius: 12px; padding: 12px 14px; }
+  .card { background: rgba(14,38,28,0.72); backdrop-filter: blur(12px) saturate(160%); border: 1px solid rgba(62,107,85,0.48); border-radius: 14px; box-shadow: 0 12px 30px rgba(4,12,9,0.44); padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px 0; font-family: 'Consolas', monospace; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #E9F7D9; border-bottom: 1px solid rgba(62,107,85,0.44); padding-bottom: 9px; }
+  .card-good { background: rgba(16,48,34,0.72); border: 1px solid rgba(52,211,153,0.46); }
+  .card-bad  { background: rgba(42,20,24,0.68); border: 1px solid rgba(248,113,113,0.44); }
+  .verdict-list { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: #E9F7D9; line-height: 1.65; }
   .verdict-list li { margin-bottom: 6px; }
-  .kv-title { font-family: 'Consolas', monospace; font-size: 10.5px; color: #9B9A9A; text-transform: uppercase; letter-spacing: .09em; }
-  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #FFFFFF; }
-  .kv-sub { font-size: 12px; color: #9B9A9A; line-height: 1.45; }
-  .bar-wrap { background: #060607; border: 1px solid rgba(242,241,238,0.16); border-radius: 0; height: 7px; overflow: hidden; margin-top: 6px; }
-  .bar-fill { height: 100%; background: #2D81FF; border-radius: 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; color: #F2F1EE; }
-  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid rgba(242,241,238,0.12); vertical-align: top; }
-  th { background: #060607; color: #9B9A9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; }
-  .badge { padding: 3px 9px; border-radius: 0; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; border: 1px solid rgba(242,241,238,0.2); }
-  .alert-warn { background: #1A1508; border: 1px solid #92400E; border-left: 4px solid #EAB308; color: #FDE68A; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
-  .alert-crit { background: #1F0A0E; border: 1px solid #991B1B; border-left: 4px solid #EF4444; color: #FECACA; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
-  .alert-ok   { background: #0A1811; border: 1px solid #166534; border-left: 4px solid #22C55E; color: #BBF7D0; padding: 12px 16px; border-radius: 0; margin-bottom: 16px; font-size: 13px; }
-  .legend { font-size: 12px; color: #9B9A9A; margin: 6px 0 12px 0; }
-  .dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: middle; }
-  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #D4D4D8; line-height: 1.65; max-height: 220px; overflow-y: auto; }
-  .search-hit { outline: 1px solid #74AAFF; background: rgba(45,129,255,0.08) !important; }
-  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11px; color: #6F7075; margin-top: 14px; padding-bottom: 8px; text-transform: uppercase; letter-spacing: .08em; }
+  .kv-title { font-family: 'Consolas', monospace; font-size: 10.5px; color: #89AE9A; text-transform: uppercase; letter-spacing: .08em; }
+  .kv-val { font-size: 15.5px; font-weight: 700; margin: 5px 0 3px 0; color: #E9F7D9; }
+  .kv-sub { font-size: 12px; color: #89AE9A; line-height: 1.45; }
+  .bar-wrap { background: rgba(7,22,16,0.84); border: 1px solid rgba(62,107,85,0.45); border-radius: 999px; height: 8px; overflow: hidden; margin-top: 6px; }
+  .bar-fill { height: 100%; background: #E8C15A; border-radius: 999px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; color: #E9F7D9; }
+  th, td { text-align: left; padding: 10px 11px; border-bottom: 1px solid rgba(62,107,85,0.34); vertical-align: top; }
+  th { background: rgba(7,22,16,0.88); color: #89AE9A; font-family: 'Consolas', monospace; font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; }
+  .badge { padding: 3px 9px; border-radius: 999px; font-family: 'Consolas', monospace; font-weight: 700; font-size: 11px; display: inline-block; white-space: nowrap; border: 1px solid rgba(62,107,85,0.52); }
+  .alert-warn { background: rgba(120,53,15,0.45); border: 1px solid rgba(251,146,60,0.42); border-left: 4px solid #FB923C; color: #FEF3C7; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: 13px; }
+  .alert-crit { background: rgba(127,29,29,0.48); border: 1px solid rgba(248,113,113,0.45); border-left: 4px solid #F87171; color: #FEE2E2; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: 13px; }
+  .alert-ok   { background: rgba(16,48,34,0.72); border: 1px solid rgba(52,211,153,0.46); border-left: 4px solid #34D399; color: #E9F7D9; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: 13px; }
+  .legend { font-size: 12px; color: #89AE9A; margin: 6px 0 12px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+  ul.log-list { margin: 8px 0 0 18px; padding: 0; font-size: 12.5px; color: #CCE3BA; line-height: 1.65; max-height: 220px; overflow-y: auto; }
+  .search-hit { outline: 2px solid #E8C15A; background: rgba(62,107,85,0.28) !important; }
+  .footer { text-align: center; font-family: 'Consolas', monospace; font-size: 11px; color: #89AE9A; margin-top: 14px; padding-bottom: 8px; text-transform: uppercase; letter-spacing: .08em; }
   @media print {
     body { background: #FFFFFF !important; color: #0F172A !important; padding: 8px !important; }
-    .no-print { display: none !important; }
+    .no-print, .sky-backdrop, .cursor-glow { display: none !important; }
     .slide-panel { display: block !important; margin-bottom: 14px !important; }
-    .header { background: #F8FAFC !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; }
-    .card, .score-box, .uso-item, .health-card { background: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; break-inside: avoid; }
-    .health-grid { background: #CBD5E1 !important; border: 1px solid #CBD5E1 !important; }
+    .header { background: #F8FAFC !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; }
+    .card, .score-box, .uso-item, .health-card { background: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; box-shadow: none !important; backdrop-filter: none !important; break-inside: avoid; }
+    .health-grid { border: none !important; }
     .card-good { background: #F0FDF4 !important; border-color: #86EFAC !important; }
     .card-bad  { background: #FEF2F2 !important; border-color: #FCA5A5 !important; }
     .alert-ok, .alert-warn, .alert-crit { background: #F8FAFC !important; color: #0F172A !important; border-color: #94A3B8 !important; break-inside: avoid; }
@@ -7463,20 +7968,28 @@ if (-not $SomenteAuditoria) {
 </style>
 </head>
 <body>
+<div class="sky-backdrop no-print" aria-hidden="true">
+  <div class="cloud-puff puff-1"></div>
+  <div class="cloud-puff puff-2"></div>
+  <div class="cloud-puff puff-3"></div>
+  <div class="cloud-puff puff-4"></div>
+  <div id="cursorGlow" class="cursor-glow"></div>
+</div>
 <div class="wrap" id="reportRoot">
   <div class="slide-nav-bar no-print">
     <div class="nav-tabs">
       <button type="button" class="tab-btn active" data-tab="0" onclick="showSlide(0)">01 Visao Executiva</button>
-      <button type="button" class="tab-btn" data-tab="1" onclick="showSlide(1)">02 Saude Hardware</button>
-      <button type="button" class="tab-btn" data-tab="2" onclick="showSlide(2)">03 Windows 7d &amp; WHEA</button>
-      <button type="button" class="tab-btn" data-tab="3" onclick="showSlide(3)">04 Benchmarks</button>
-      <button type="button" class="tab-btn" data-tab="4" onclick="showSlide(4)">05 Compliance &amp; Boot</button>
+      <button type="button" class="tab-btn" data-tab="1" onclick="showSlide(1)">02 Saude &amp; Termica</button>
+      <button type="button" class="tab-btn" data-tab="2" onclick="showSlide(2)">03 Inventario &amp; Upgrade</button>
+      <button type="button" class="tab-btn" data-tab="3" onclick="showSlide(3)">04 Rede, Wi-Fi &amp; Compliance</button>
+      <button type="button" class="tab-btn" data-tab="4" onclick="showSlide(4)">05 Windows 7d &amp; WHEA</button>
+      <button type="button" class="tab-btn" data-tab="5" onclick="showSlide(5)">06 Benchmarks</button>
       <button type="button" class="tab-btn" onclick="stepSlide(-1)" title="Slide anterior">&lt;</button>
       <button type="button" class="tab-btn" onclick="stepSlide(1)" title="Proximo slide">&gt;</button>
       <button type="button" class="tab-btn" id="btnShowAll" onclick="toggleAllSlides()">Ver Tudo</button>
     </div>
     <div class="search-box">
-      <input type="text" id="reportSearch" placeholder="Pesquisar no laudo (ex: WHEA, Bateria, NVMe, BitLocker, CPU)..." oninput="filterReport()">
+      <input type="text" id="reportSearch" placeholder="Pesquisar no laudo (ex: Service Tag, WHEA, Wi-Fi, EDID, BitLocker)..." oninput="filterReport()">
       <button type="button" class="tab-btn" onclick="clearReportSearch()">Limpar</button>
     </div>
   </div>
@@ -7488,15 +8001,14 @@ if (-not $SomenteAuditoria) {
       <div style="margin-bottom:8px;">
         <span class="pill" style="color:$stBadgeColor;border-color:$stBadgeColor;">ESTACAO: $([System.Net.WebUtility]::HtmlEncode($TipoEstacao.ToUpper()))</span>
         <span class="pill" style="color:$mdBadgeColor;border-color:$mdBadgeColor;">PROTOCOLO: $([System.Net.WebUtility]::HtmlEncode($ModoExecucao.ToUpper()))</span>
-        <span class="pill" style="color:$($WinHealth.StatusColor);border-color:$($WinHealth.StatusColor);">WIN 7D: $($WinHealth.Status)</span>
-        <span class="pill" style="color:#F2F1EE;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
+        <span class="pill" style="color:$win7dStatusHex;border-color:$win7dStatusHex;">WIN 7D: $($WinHealth.Status)</span>
+        <span class="pill" style="color:#E9F7D9;">$([System.Net.WebUtility]::HtmlEncode($ClasseNota))</span>
         <a href="DASHBOARD_FURYBENCH.html" class="btn-top no-print">DASHBOARD DA FROTA &nearr;</a>
-        <button type="button" class="btn-top btn-print no-print" onclick="window.print()">IMPRIMIR / PDF</button>
       </div>
-      <h1>FURYBENCH PRO v5.0 // $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
+      <h1>FURYBENCH PRO // $([System.Net.WebUtility]::HtmlEncode($Hostname))</h1>
       <div class="sub">
         Operador: $([System.Net.WebUtility]::HtmlEncode($Usuario)) | Data: $DataStr | Duracao: $TotalDurSec s$ativoSubHtml<br>
-        Sistema: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
+        Sistema: $([System.Net.WebUtility]::HtmlEncode($OsCaption)) | Service Tag: $([System.Net.WebUtility]::HtmlEncode($DeepInv.ServiceTag)) | Alimentacao: $([System.Net.WebUtility]::HtmlEncode($StatusBateria)) | Plano: $([System.Net.WebUtility]::HtmlEncode($PowerPlan))
       </div>
     </div>
     <div class="kpi-row">
@@ -7505,46 +8017,46 @@ if (-not $SomenteAuditoria) {
   </div>
 
   <section class="slide-panel active" data-slide="0">
-    <div class="slide-hdr"><span><strong>01 / VISAO EXECUTIVA E PARECER DE HOMOLOGACAO</strong></span><span>SLIDE 1 / 5</span></div>
+    <div class="slide-hdr"><span><strong>01 / VISAO EXECUTIVA E PARECER DE HOMOLOGACAO</strong></span><span>SLIDE 1 / 6</span></div>
     $pwrAlertHtml
     $win7dAlertHtml
     $thermalAlertHtml
     $benchTopBannerAndUsoHtml
     <div class="grid-2">
       <div class="card card-good" style="margin-bottom:0;">
-        <h2 style="color:#4ADE80;border-bottom-color:#14532D;">CAPACIDADES HOMOLOGADAS</h2>
+        <h2 style="color:#34D399;border-bottom-color:rgba(52,211,153,0.34);">CAPACIDADES HOMOLOGADAS</h2>
         <ul class="verdict-list">$vaiHtml</ul>
       </div>
       <div class="card card-bad" style="margin-bottom:0;">
-        <h2 style="color:#FCA5A5;border-bottom-color:#7F1D1D;">LIMITACOES TECNICAS E RESTRICOES</h2>
+        <h2 style="color:#F87171;border-bottom-color:rgba(248,113,113,0.34);">LIMITACOES TECNICAS E RESTRICOES</h2>
         <ul class="verdict-list">$naoVaiHtml</ul>
-        <h3 style="font-size:11.5px;color:#74AAFF;margin:14px 0 6px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Recomendacoes Tecnicas de Engenharia</h3>
-        <ul class="verdict-list" style="color:#DBEAFE;">$recHtml</ul>
+        <h3 style="font-size:11.5px;color:#5EEAD4;margin:14px 0 6px 0;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;">Recomendacoes Tecnicas de Engenharia</h3>
+        <ul class="verdict-list" style="color:#CCE3BA;">$recHtml</ul>
       </div>
     </div>
   </section>
 
   <section class="slide-panel" data-slide="1">
-    <div class="slide-hdr"><span><strong>02 / SAUDE DE HARDWARE (CPU · MEMORIA RAM · DISCO SMART · BATERIA)</strong></span><span>SLIDE 2 / 5</span></div>
+    <div class="slide-hdr"><span><strong>02 / SAUDE DE HARDWARE &amp; TERMICA (CPU · RAM · DISCO SMART · BATERIA · RPM)</strong></span><span>SLIDE 2 / 6</span></div>
     <div class="health-grid">
       <div class="health-card">
-        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#3B82F6;">01</span><span class="kv-title">PROCESSADOR (CPU)</span></div>
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#E8C15A;color:#0B1F17;">01</span><span class="kv-title">PROCESSADOR (CPU)</span></div>
         <div class="kv-val">$([System.Net.WebUtility]::HtmlEncode($CpuName))</div>
         <div class="kv-sub">$CpuCores Nucleos / $CpuThreads Threads | Frequencia Max: $CpuMaxMhz MHz<br>$cpuThermSub</div>
       </div>
       <div class="health-card">
-        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#F96E46;">02</span><span class="kv-title">MEMORIA RAM ($([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus)))</span></div>
-        <div class="kv-val">$RamTotalGB GB Total ($RamAvailGB GB disponivel)</div>
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#5EEAD4;color:#0B1F17;">02</span><span class="kv-title">MEMORIA RAM ($([System.Net.WebUtility]::HtmlEncode($Compliance.RamChannelStatus)))</span></div>
+        <div class="kv-val">$($DeepInv.RamInstalledGB) GB Instalada ($RamTotalGB GB utilizaveis | $RamAvailGB GB disponivel)</div>
         <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode($RamDetails))$(if(-not $SomenteAuditoria){" | Latencia: $($ramRes.LatencyNs) ns"})</div>
       </div>
       <div class="health-card">
-        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#9B7BFF;">03</span><span class="kv-title">ARMAZENAMENTO / SSD SMART ($($StorageBat.DiskHealthStatus))</span></div>
-        <div class="kv-val">$DiskSummaryType — C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#E9F7D9;color:#0B1F17;">03</span><span class="kv-title">ARMAZENAMENTO / SSD SMART ($($StorageBat.DiskHealthStatus))</span></div>
+        <div class="kv-val">$DiskSummaryType &mdash; C: $CDriveFreeGB GB livres / $CDriveTotalGB GB</div>
         <div class="kv-sub">$([System.Net.WebUtility]::HtmlEncode(($DiskList -join " | ")))<br>$ssdHealthSub</div>
       </div>
       <div class="health-card">
-        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#EAB308;">04</span><span class="kv-title">BATERIA &amp; ALIMENTACAO ENERGETICA</span></div>
-        <div class="kv-val" style="color:$($StorageBat.BatteryColor);">$([System.Net.WebUtility]::HtmlEncode($batCardTitle))</div>
+        <div style="margin-bottom:10px;"><span class="idx-badge" style="background:#FB923C;color:#0B1F17;">04</span><span class="kv-title">BATERIA &amp; ALIMENTACAO ENERGETICA</span></div>
+        <div class="kv-val" style="color:$batStatusHex;">$([System.Net.WebUtility]::HtmlEncode($batCardTitle))</div>
         <div class="kv-sub">$batCardSub</div>
       </div>
     </div>
@@ -7553,27 +8065,33 @@ if (-not $SomenteAuditoria) {
   </section>
 
   <section class="slide-panel" data-slide="2">
-    <div class="slide-hdr"><span><strong>03 / AUDITORIA DE ESTABILIDADE DO WINDOWS (7 DIAS) &amp; WHEA</strong></span><span>SLIDE 3 / 5</span></div>
-    $win7dHtml
+    <div class="slide-hdr"><span><strong>03 / INVENTARIO PROFUNDO (TI/GLPI), SLOTS RAM, MONITORES EDID &amp; PNP</strong></span><span>SLIDE 3 / 6</span></div>
+    $deepInventoryHtml
   </section>
 
   <section class="slide-panel" data-slide="3">
-    <div class="slide-hdr"><span><strong>04 / ENSAIOS DE DESEMPENHO, ESTRESSE E HIGIENIZACAO</strong></span><span>SLIDE 4 / 5</span></div>
-    $benchMidAndBottomHtml
-  </section>
-
-  <section class="slide-panel" data-slide="4">
-    <div class="slide-hdr"><span><strong>05 / CONFORMIDADE CORPORATIVA, REDE E INICIALIZACAO</strong></span><span>SLIDE 5 / 5</span></div>
+    <div class="slide-hdr"><span><strong>04 / REDE, WI-FI, CONFORMIDADE CORPORATIVA &amp; INICIALIZACAO</strong></span><span>SLIDE 4 / 6</span></div>
+    $deepNetworkBenchHtml
     $complianceHtml
     $startupHtml
   </section>
 
-  <div class="footer">Gerado pelo FURYBENCH PRO v5.0 ($TipoEstacao / $ModoExecucao) | Execucao Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#74AAFF;text-decoration:none;" class="no-print">Abrir Painel Consolidado da Frota</a></div>
+  <section class="slide-panel" data-slide="4">
+    <div class="slide-hdr"><span><strong>05 / AUDITORIA DE ESTABILIDADE DO WINDOWS (7 DIAS) &amp; WHEA</strong></span><span>SLIDE 5 / 6</span></div>
+    $win7dHtml
+  </section>
+
+  <section class="slide-panel" data-slide="5">
+    <div class="slide-hdr"><span><strong>06 / ENSAIOS DE DESEMPENHO, ESTRESSE E HIGIENIZACAO</strong></span><span>SLIDE 6 / 6</span></div>
+    $benchMidAndBottomHtml
+  </section>
+
+  <div class="footer">Gerado pelo FURYBENCH PRO ($TipoEstacao / $ModoExecucao) | Execucao Offline | <a href="DASHBOARD_FURYBENCH.html" style="color:#E8C15A;font-weight:700;text-decoration:none;" class="no-print">Abrir Painel Consolidado da Frota</a></div>
 </div>
 
 <script>
 var currentSlide = 0;
-var totalSlides = 5;
+var totalSlides = 6;
 var allMode = false;
 
 function showSlide(idx) {
@@ -7685,6 +8203,36 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'ArrowRight') stepSlide(1);
   else if (e.key === 'ArrowLeft') stepSlide(-1);
 });
+
+(function initCursorGlow() {
+  var glow = document.getElementById('cursorGlow');
+  if (!glow) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var tx = -999, ty = -999, cx = -999, cy = -999, rafId = 0, active = false;
+  function tick() {
+    var dx = tx - cx, dy = ty - cy;
+    if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {
+      cx = tx; cy = ty;
+      glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+      rafId = 0; return;
+    }
+    cx += dx * 0.14; cy += dy * 0.14;
+    glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+    rafId = window.requestAnimationFrame(tick);
+  }
+  document.addEventListener('pointermove', function (e) {
+    tx = e.clientX; ty = e.clientY;
+    if (!active) {
+      active = true; cx = tx; cy = ty;
+      glow.style.transform = 'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0)';
+      glow.classList.add('is-active');
+    }
+    if (!rafId) rafId = window.requestAnimationFrame(tick);
+  }, { passive: true });
+  function hideGlow() { active = false; glow.classList.remove('is-active'); }
+  document.addEventListener('mouseleave', hideGlow);
+  window.addEventListener('blur', hideGlow);
+})();
 </script>
 </body>
 </html>
@@ -7692,9 +8240,9 @@ document.addEventListener('keydown', function(e) {
 
     $utf8Bom = New-Object System.Text.UTF8Encoding($true)
     [System.IO.File]::WriteAllText($HtmlPath, $htmlContent, $utf8Bom)
-    Write-Ok "Relatorio HTML Dark Mode salvo: $HtmlPath"
+    Write-Ok "Relatorio HTML salvo: $HtmlPath"
 
-    $csvHeader = "Data_Hora;Maquina;Usuario;Tipo_Estacao;Modo_Teste;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Nota_Corporativo;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes;MultiAbas_Fluidez;MultiAbas_Browser_MB;FurMark2_Score;FurMark2_FPS;FurMark2_TempC;Recomendacao_Corporativa;Pico_CPU_C;Pico_GPU_C;Pico_SSD_C;Pico_Geral_C;Status_Termico;Fonte_Termica;Win7d_Status;Win7d_Desligamentos_Inesperados;Win7d_BSOD;Win7d_Termico;Win7d_Erros_Disco;Win7d_Erros_Video;Win7d_Crashes_App;Relatorio_HTML;Patrimonio;Setor;Tecnico;Win7d_WHEA;SSD_Saude;SSD_Vida_Util_Pct;SSD_Erros_SMART;Bateria_Saude_Pct;Bateria_Ciclos;RAM_Canal;TPM_Status;SecureBoot_Status;BitLocker_Status;Antivirus_Resumo;Rede_Link;Startup_Qtd"
+    $csvHeader = "Data_Hora;Maquina;Usuario;Tipo_Estacao;Modo_Teste;Windows;Plano_Energia;CPU;Cores_Threads;RAM_GB;Disco_C_Tipo;GPU;VRAM_GB;Duracao_Seg;Score_Geral;Nota_Corporativo;Teto_Sustentavel_Pct;Reducoes_Carga;Estabilidade_Termica_Pct;CPU_Single_Score;CPU_Multi_Score;Raytrace_MRays;ImgFilter_MPs;AES_MBs;Erp_Score;GPU_3D_MaxTri;GPU_3D_FPS;RAM_Copy_GBs;RAM_Latencia_ns;Disco_Seq_Read_MBs;Disco_Seq_Write_MBs;Disco_4K_Read_IOPS;Disco_4K_Write_IOPS;Disco_4K_QD8_Read_IOPS;Disco_Misto_DB_IOPS;Pequenos_Arq_s;CSV_2M_Seg;JSONL_Seg;ZIP_15k_Extracao_Seg;Veredito_Planilhas;Veredito_Design_Video;Veredito_3D_CAD;Veredito_Dev_Banco;Limpeza_MB_Liberados;Otimizacao_Energia;GPU_OpenGL;FurBench_Score;FurBench_AvgFPS;FurBench_MaxNivel;FurBench_Reducoes;MultiAbas_Fluidez;MultiAbas_Browser_MB;FurMark2_Score;FurMark2_FPS;FurMark2_TempC;Recomendacao_Corporativa;Pico_CPU_C;Pico_GPU_C;Pico_SSD_C;Pico_Geral_C;Status_Termico;Fonte_Termica;Win7d_Status;Win7d_Desligamentos_Inesperados;Win7d_BSOD;Win7d_Termico;Win7d_Erros_Disco;Win7d_Erros_Video;Win7d_Crashes_App;Relatorio_HTML;Patrimonio;Setor;Tecnico;Win7d_WHEA;SSD_Saude;SSD_Vida_Util_Pct;SSD_Erros_SMART;Bateria_Saude_Pct;Bateria_Ciclos;RAM_Canal;TPM_Status;SecureBoot_Status;BitLocker_Status;Antivirus_Resumo;Rede_Link;Startup_Qtd;Service_Tag;BIOS_Versao_Data;RAM_Instalada_GB;RAM_Slots_Livres;Monitores_Qtd;Erros_PnP;MAC_Principal;VPN_Detectada;WiFi_Resumo;Rede_Jitter_ms;Rede_Perda_Pct;Bancada_Resumo"
 
     $csvLine = @(
         (Clean-CsvField $DataStr),
@@ -7782,11 +8330,23 @@ document.addEventListener('keydown', function(e) {
         (Clean-CsvField $Compliance.BitLockerStatus),
         (Clean-CsvField $Compliance.AvSummary),
         (Clean-CsvField $Compliance.NetLinkSummary),
-        $Compliance.StartupCount
+        $Compliance.StartupCount,
+        (Clean-CsvField $DeepInv.ServiceTag),
+        (Clean-CsvField "$($DeepInv.BiosVersion) ($($DeepInv.BiosDate))"),
+        (Fmt-Inv $DeepInv.RamInstalledGB 1),
+        $DeepInv.RamFreeSlots,
+        $DeepInv.Monitors.Count,
+        $DeepInv.PnpErrors.Count,
+        (Clean-CsvField $DeepInv.MacPrincipal),
+        (Clean-CsvField $DeepInv.VpnResumo),
+        (Clean-CsvField $DeepInv.WifiResumo),
+        (Fmt-Inv $DeepInv.ExtJitterMs 1),
+        (Fmt-Inv $DeepInv.ExtLossPct 1),
+        (Clean-CsvField $DeepInv.BenchSummary)
     ) -join ";"
 
     $null = Append-FuryCsvRow -CsvPath $CsvOutPath -CsvHeader $csvHeader -CsvLine $csvLine -Stamp $Stamp
-    Write-Ok "Linha adicionada ao comparativo CSV (86 KPIs): $CsvOutPath"
+    Write-Ok "Linha adicionada ao comparativo CSV (98 KPIs): $CsvOutPath"
 
     $DashboardPath = Join-Path $OutDir "DASHBOARD_FURYBENCH.html"
     try {
@@ -7804,7 +8364,7 @@ document.addEventListener('keydown', function(e) {
 
     if (-not $NoBrowser) {
         try {
-            Write-Info "Abrindo relatorio Dark Mode no navegador padrao..."
+            Write-Info "Abrindo relatorio HTML no navegador padrao..."
             Start-Process $HtmlPath
         } catch {
             Write-Warn "Nao foi possivel abrir o navegador automaticamente. Abra manualmente: $HtmlPath"
