@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title FURYBENCH PRO v5.0 - Suite Corporativa de Diagnostico e Homologacao
+title FURYBENCH PRO - Suite Corporativa de Diagnostico e Homologacao
 
 if "%~1"=="" (
     if exist "%~dp0FURYBENCH.exe" (
@@ -17,7 +17,7 @@ if "%~1"=="" (
 )
 
 echo ============================================================================
-echo   FURYBENCH PRO v5.0 - EXECUCAO VIA LINHA DE COMANDO (%*)
+echo   FURYBENCH PRO - EXECUCAO VIA LINHA DE COMANDO (%*)
 echo ============================================================================
 echo.
 powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\benchmark.ps1" %*
