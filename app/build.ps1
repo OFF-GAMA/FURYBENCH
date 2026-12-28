@@ -18,9 +18,9 @@ $DlDir     = Join-Path $env:USERPROFILE "Downloads"
 $IcoPath   = Join-Path $ScriptDir "furybench.ico"
 $AppExe    = Join-Path $KitRoot "FURYBENCH.exe"
 $UninstExe = Join-Path $BinDir "Uninstall.exe"
-$PortZip   = Join-Path $RelDir "FURYBENCH_PRO_v5.0_Portatil_Completo_Tools.zip"
+$PortZip   = Join-Path $RelDir "FURYBENCH_PRO_Portatil_Completo_Tools.zip"
 $PayloadZip = Join-Path $BinDir "payload.zip"
-$SetupExe  = Join-Path $RelDir "FURYBENCH_PRO_v5.0_Setup.exe"
+$SetupExe  = Join-Path $RelDir "FURYBENCH_PRO_Setup.exe"
 
 New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 New-Item -ItemType Directory -Path $RelDir -Force | Out-Null
@@ -43,10 +43,16 @@ public static class FuryBuildIconGen {
             using (Graphics g = Graphics.FromImage(bmp)) {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.FromArgb(0x12, 0x13, 0x16));
+                using (LinearGradientBrush bgBrush = new LinearGradientBrush(
+                    new Rectangle(0, 0, sz, sz),
+                    Color.FromArgb(0x0B, 0x1F, 0x17),
+                    Color.FromArgb(0x1A, 0x3E, 0x2F),
+                    135.0f)) {
+                    g.FillRectangle(bgBrush, 0, 0, sz, sz);
+                }
 
                 float bw = Math.Max(1.0f, sz / 32.0f);
-                using (Pen borderPen = new Pen(Color.FromArgb(0x3F, 0x42, 0x4A), bw)) {
+                using (Pen borderPen = new Pen(Color.FromArgb(0x3E, 0x6B, 0x55), bw)) {
                     float inset = bw / 2.0f;
                     g.DrawRectangle(borderPen, inset, inset, sz - bw, sz - bw);
                 }
@@ -54,11 +60,11 @@ public static class FuryBuildIconGen {
                 float barH = Math.Max(2.0f, sz * 0.125f);
                 float pad = Math.Max(2.0f, sz * 0.14f);
                 float barY = sz - pad - barH;
-                using (SolidBrush orangeBrush = new SolidBrush(Color.FromArgb(0xFF, 0x4F, 0x17))) {
-                    g.FillRectangle(orangeBrush, pad, barY, sz - (pad * 2.0f), barH);
+                using (SolidBrush goldBrush = new SolidBrush(Color.FromArgb(0xE8, 0xC1, 0x5A))) {
+                    g.FillRectangle(goldBrush, pad, barY, sz - (pad * 2.0f), barH);
                 }
 
-                using (SolidBrush whiteBrush = new SolidBrush(Color.FromArgb(0xFF, 0xFF, 0xFF))) {
+                using (SolidBrush textBrush = new SolidBrush(Color.FromArgb(0xE9, 0xF7, 0xD9))) {
                     float topY = pad + (sz >= 32 ? sz * 0.04f : 0.0f);
                     float letH = Math.Max(6.0f, barY - topY - Math.Max(1.5f, sz * 0.09f));
                     float st = Math.Max(1.5f, sz * 0.115f);
@@ -66,18 +72,18 @@ public static class FuryBuildIconGen {
                     float midGap = Math.Max(1.5f, sz * 0.08f);
                     float letW = ((sz - (pad * 2.0f)) - midGap) * 0.48f;
 
-                    g.FillRectangle(whiteBrush, leftX, topY, st, letH);
-                    g.FillRectangle(whiteBrush, leftX, topY, letW, st);
-                    g.FillRectangle(whiteBrush, leftX, topY + (letH * 0.44f) - (st * 0.45f), letW * 0.78f, st * 0.9f);
+                    g.FillRectangle(textBrush, leftX, topY, st, letH);
+                    g.FillRectangle(textBrush, leftX, topY, letW, st);
+                    g.FillRectangle(textBrush, leftX, topY + (letH * 0.44f) - (st * 0.45f), letW * 0.78f, st * 0.9f);
 
                     float bX = leftX + letW + midGap;
                     float bW = (sz - pad) - bX;
-                    g.FillRectangle(whiteBrush, bX, topY, st, letH);
-                    g.FillRectangle(whiteBrush, bX, topY, bW - st * 0.35f, st);
-                    g.FillRectangle(whiteBrush, bX, topY + (letH * 0.48f) - (st * 0.45f), bW - st * 0.35f, st * 0.9f);
-                    g.FillRectangle(whiteBrush, bX, topY + letH - st, bW - st * 0.35f, st);
-                    g.FillRectangle(whiteBrush, bX + bW - st, topY + st * 0.35f, st, (letH * 0.48f) - st * 0.45f);
-                    g.FillRectangle(whiteBrush, bX + bW - st, topY + (letH * 0.48f) + st * 0.1f, st, letH - (letH * 0.48f) - st * 0.45f);
+                    g.FillRectangle(textBrush, bX, topY, st, letH);
+                    g.FillRectangle(textBrush, bX, topY, bW - st * 0.35f, st);
+                    g.FillRectangle(textBrush, bX, topY + (letH * 0.48f) - (st * 0.45f), bW - st * 0.35f, st * 0.9f);
+                    g.FillRectangle(textBrush, bX, topY + letH - st, bW - st * 0.35f, st);
+                    g.FillRectangle(textBrush, bX + bW - st, topY + st * 0.35f, st, (letH * 0.48f) - st * 0.45f);
+                    g.FillRectangle(textBrush, bX + bW - st, topY + (letH * 0.48f) + st * 0.1f, st, letH - (letH * 0.48f) - st * 0.45f);
                 }
 
                 using (MemoryStream ms = new MemoryStream()) {
@@ -134,6 +140,7 @@ Write-Host "[1/6] Icone gerado: $IcoPath ($((Get-Item $IcoPath).Length) bytes)" 
     "/resource:$ScriptDir\ui\app.js,ui.app.js" `
     "/resource:$IcoPath,ui.favicon.ico" `
     "$ScriptDir\src\TelemetryService.cs" `
+    "$ScriptDir\src\NetworkService.cs" `
     "$ScriptDir\src\KitService.cs" `
     "$ScriptDir\src\JobRunner.cs" `
     "$ScriptDir\src\Program.cs"
@@ -225,7 +232,7 @@ function Write-FuryZipPackage {
 }
 
 # 4. Gera ZIP Portatil
-Write-FuryZipPackage -OutZipPath $PortZip -Prefix "FURYBENCH_PRO_v5.0" -FileList $entries
+Write-FuryZipPackage -OutZipPath $PortZip -Prefix "FURYBENCH_PRO" -FileList $entries
 $portBytes = (Get-Item $PortZip).Length
 $portMiB = [Math]::Round($portBytes / 1MB, 2)
 Write-Host "[4/6] Pacote Portatil gerado: $PortZip ($portMiB MiB | $($entries.Count) entradas)" -ForegroundColor Green
