@@ -3,28 +3,38 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FURYBENCH PRO v5.0 — Central Corporativa de Diagnostico e Homologacao</title>
+  <title>FURYBENCH PRO — Central Corporativa de Diagnostico e Homologacao</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
   <!--FURY_BOOTSTRAP-->
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <div class="cloud-backdrop" aria-hidden="true">
+    <div class="cloud-puff puff-1"></div>
+    <div class="cloud-puff puff-2"></div>
+    <div class="cloud-puff puff-3"></div>
+    <div class="cloud-puff puff-4"></div>
+    <div id="cursorGlow" class="cursor-glow" aria-hidden="true"></div>
+  </div>
+
   <div class="app-shell">
-    <!-- TOP HUD BAR -->
-    <header class="topbar">
+    <!-- TOPBAR -->
+    <header class="topbar glass-card">
       <div class="topbar-left">
         <div class="brand-mark" aria-hidden="true">
           <span class="brand-fb">FB</span>
           <span class="brand-bar"></span>
         </div>
         <div class="brand-meta">
-          <div class="brand-title">FURYBENCH PRO <span class="mono-ver">// v5.0</span></div>
+          <div class="brand-title">
+            <span>FURYBENCH PRO</span>
+          </div>
           <div class="hud-pills">
             <span id="hudHost" class="hud-chip mono">ESTACAO</span>
             <span id="hudAppMode" class="hud-chip mono">PORTATIL</span>
             <span id="hudAdminBadge" class="hud-chip mono">USUARIO PADRAO</span>
-            <button id="btnElevateAdmin" class="btn-tiny btn-warn hidden" type="button" title="Reiniciar aplicativo com privilegios de Administrador">ELEVAR ADMIN</button>
-            <button id="hudJobPill" class="hud-chip job-pill hidden" type="button" title="Visualizar execucao em andamento">ENSAIO EM EXECUCAO</button>
+            <button id="btnElevateAdmin" class="btn-tiny btn-warn hidden" type="button">ELEVAR ADMIN</button>
+            <button id="hudJobPill" class="hud-chip job-pill hidden" type="button">ENSAIO EM EXECUCAO</button>
           </div>
         </div>
       </div>
@@ -32,432 +42,647 @@
       <div class="topbar-right">
         <div class="search-wrap" id="searchWrap">
           <span class="search-icon mono">BUSCA</span>
-          <input id="globalSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="Pesquisar modulo, parametro ou laudo... (Ctrl+F)" />
-          <button id="btnClearSearch" class="btn-clear hidden" type="button" aria-label="Limpar pesquisa">X</button>
+          <input id="globalSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="Pesquisar modulo, RAM, EDID, Wi-Fi, laudo... (Ctrl+F)" />
+          <button id="btnClearSearch" class="btn-clear hidden" type="button">Limpar</button>
           <div id="searchDropdown" class="search-dropdown hidden">
             <div id="searchCount" class="search-count mono">0 RESULTADOS</div>
-            <div id="searchList" class="search-list"></div>
+            <div id="searchList"></div>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- SLIDE TAB NAVIGATION -->
-    <nav class="slide-nav" aria-label="Navegacao por modulos">
-      <button class="nav-tab active" data-slide="0" data-accent="blue" type="button">
-        <span class="tab-idx" style="background:#3B82F6;">01</span>
-        <span class="tab-lbl">MONITORAMENTO</span>
+    <!-- NAVEGACAO DOS 6 MODULOS -->
+    <nav class="slide-nav glass-card" aria-label="Navegacao por modulos">
+      <button class="nav-tab active" data-slide="0" type="button">
+        <span class="tab-idx">01</span><span>Monitoramento</span>
       </button>
-      <button class="nav-tab" data-slide="1" data-accent="green" type="button">
-        <span class="tab-idx" style="background:#22C55E;">02</span>
-        <span class="tab-lbl">ENSAIO</span>
+      <button class="nav-tab" data-slide="1" type="button">
+        <span class="tab-idx">02</span><span>Inventario &amp; Upgrade</span>
       </button>
-      <button class="nav-tab" data-slide="2" data-accent="orange" type="button">
-        <span class="tab-idx" style="background:#F97316;">03</span>
-        <span class="tab-lbl">EXECUCAO</span>
+      <button class="nav-tab" data-slide="2" type="button">
+        <span class="tab-idx">03</span><span>Rede &amp; Wi-Fi</span>
       </button>
-      <button class="nav-tab" data-slide="3" data-accent="purple" type="button">
-        <span class="tab-idx" style="background:#A855F7;">04</span>
-        <span class="tab-lbl">KIT &amp; REDE</span>
+      <button class="nav-tab" data-slide="3" type="button">
+        <span class="tab-idx">04</span><span>Bancada Perifericos</span>
       </button>
-      <button class="nav-tab" data-slide="4" data-accent="cyan" type="button">
-        <span class="tab-idx" style="background:#06B6D4;">05</span>
-        <span class="tab-lbl">LAUDOS</span>
+      <button class="nav-tab" data-slide="4" type="button">
+        <span class="tab-idx">05</span><span>Ensaio &amp; Execucao</span>
+      </button>
+      <button class="nav-tab" data-slide="5" type="button">
+        <span class="tab-idx">06</span><span>Kit &amp; Laudos</span>
       </button>
     </nav>
 
-    <!-- MAIN SLIDES CONTAINER -->
+    <!-- VIEWPORT PRINCIPAL -->
     <main class="slides-viewport">
 
-      <!-- SLIDE 01: MONITORAMENTO -->
-      <section class="slide-panel active" id="slide-0" data-slide-index="0">
-        <div class="slide-header">
+      <!-- MODULO 01: MONITORAMENTO & TELEMETRIA FISICA -->
+      <section class="slide-panel active" id="slide-0">
+        <div class="slide-header glass-card">
           <div>
-            <div class="eyebrow mono" style="color:#3B82F6;">MODULO 01 // SAUDE DE HARDWARE &amp; TELEMETRIA AO VIVO</div>
-            <h1 class="slide-title">Diagnostico Instantaneo e Osciloscopio do Sistema</h1>
-            <p class="slide-sub" id="sysSubline">Carregando especificacoes da estacao...</p>
+            <div class="eyebrow mono"><span class="live-beacon" aria-hidden="true"></span><span>MODULO 01 // SAUDE INSTANTANEA &amp; TELEMETRIA FISICA</span></div>
+            <h1 class="slide-title">Painel de Hardware e Osciloscopio em Tempo Real</h1>
+            <p class="slide-sub" id="sysSubline">Carregando especificacoes reais da estacao...</p>
           </div>
           <div class="header-actions">
-            <button id="btnRefreshHealth" class="btn-secondary" type="button">ATUALIZAR LEITURA</button>
-            <button id="btnQuickRaioX" class="btn-secondary" type="button">DIAGNOSTICO RAPIDO (RAIO-X 5s)</button>
-            <button id="btnGoEnsaio" class="btn-primary" type="button">CONFIGURAR ENSAIO &gt;</button>
+            <button id="btnRefreshHealth" class="btn-secondary" type="button">Atualizar Leitura</button>
+            <button id="btnQuickRaioX" class="btn-secondary" type="button">Diagnostico Rapido (Raio-X 5s)</button>
+            <button id="btnGoEnsaio" class="btn-primary" type="button">Configurar Ensaio</button>
           </div>
         </div>
 
-        <div class="grid-4" id="healthGrid">
-          <article class="card health-card" id="cardCpu">
+        <div class="grid-4">
+          <article class="glass-card card-pad" id="cardCpu">
             <div class="card-top">
-              <span class="card-idx mono" style="color:#3B82F6;">01 // PROCESSADOR</span>
-              <span id="cpuStatus" class="status-tag mono">...</span>
+              <span class="card-idx mono">01 // PROCESSADOR</span>
+              <span id="cpuStatus" class="status-pill">...</span>
             </div>
             <div id="cpuName" class="card-headline">-</div>
             <div id="cpuDetail" class="card-detail mono">-</div>
-            <div class="meter-track"><div id="cpuBar" class="meter-fill" style="width:0%;background:#3B82F6;"></div></div>
+            <div class="meter-track"><div id="cpuBar" class="meter-fill" style="width:0%;background:#E8C15A;"></div></div>
             <div id="cpuFoot" class="card-foot mono">-</div>
           </article>
 
-          <article class="card health-card" id="cardRam">
+          <article class="glass-card card-pad" id="cardRam">
             <div class="card-top">
-              <span class="card-idx mono" style="color:#A855F7;">02 // MEMORIA RAM</span>
-              <span id="ramStatus" class="status-tag mono">...</span>
+              <span class="card-idx mono" style="color:#5EEAD4;">02 // MEMORIA RAM</span>
+              <span id="ramStatus" class="status-pill">...</span>
             </div>
             <div id="ramHeadline" class="card-headline">-</div>
             <div id="ramDetail" class="card-detail mono">-</div>
-            <div class="meter-track"><div id="ramBar" class="meter-fill" style="width:0%;background:#A855F7;"></div></div>
+            <div class="meter-track"><div id="ramBar" class="meter-fill" style="width:0%;background:#5EEAD4;"></div></div>
             <div id="ramFoot" class="card-foot mono">-</div>
           </article>
 
-          <article class="card health-card" id="cardDisk">
+          <article class="glass-card card-pad" id="cardDisk">
             <div class="card-top">
-              <span class="card-idx mono" style="color:#22C55E;">03 // DISCO / SSD SMART</span>
-              <span id="diskStatus" class="status-tag mono">...</span>
+              <span class="card-idx mono" style="color:#E9F7D9;">03 // DISCO / SSD SMART</span>
+              <span id="diskStatus" class="status-pill">...</span>
             </div>
             <div id="diskHeadline" class="card-headline">-</div>
             <div id="diskDetail" class="card-detail mono">-</div>
-            <div class="meter-track"><div id="diskBar" class="meter-fill" style="width:0%;background:#22C55E;"></div></div>
+            <div class="meter-track"><div id="diskBar" class="meter-fill" style="width:0%;background:#34D399;"></div></div>
             <div id="diskFoot" class="card-foot mono">-</div>
           </article>
 
-          <article class="card health-card" id="cardBat">
+          <article class="glass-card card-pad" id="cardBat">
             <div class="card-top">
-              <span class="card-idx mono" style="color:#F97316;">04 // BATERIA &amp; ENERGIA</span>
-              <span id="batStatus" class="status-tag mono">...</span>
+              <span class="card-idx mono" style="color:#FB923C;">04 // BATERIA &amp; ENERGIA</span>
+              <span id="batStatus" class="status-pill">...</span>
             </div>
             <div id="batHeadline" class="card-headline">-</div>
             <div id="batDetail" class="card-detail mono">-</div>
-            <div class="meter-track"><div id="batBar" class="meter-fill" style="width:0%;background:#F97316;"></div></div>
+            <div class="meter-track"><div id="batBar" class="meter-fill" style="width:0%;background:#34D399;"></div></div>
             <div id="batFoot" class="card-foot mono">-</div>
           </article>
         </div>
 
-        <section class="card scope-card" id="scopeCard">
-          <div class="scope-header">
+        <section class="glass-card card-pad" id="secPhysicalTelemetry">
+          <div class="row-between" style="margin-bottom:8px;">
             <div>
-              <div class="card-idx mono" style="color:#3B82F6;">OSCILOSCOPIO DE TELEMETRIA (JANELA DESLIZANTE 60 SEGUNDOS · 1 HZ)</div>
-              <div class="scope-sub">Monitoramento continuo de CPU, Memoria RAM, Taxa de Disco e Temperatura</div>
+              <div class="eyebrow mono">TELEMETRIA FISICA AVANCADA (LIBREHARDWAREMONITOR &amp; DESEMPENHO CPU)</div>
+              <div class="sel-desc" id="physNote">Consultando sensores fisicos disponiveis nesta estacao...</div>
             </div>
-            <div class="scope-legend mono">
-              <span class="leg-item"><i class="dot" style="background:#3B82F6;"></i>CPU: <strong id="liveCpuVal">--%</strong> <em class="peak-lbl">(pico <span id="peakCpuVal">--</span>%)</em></span>
-              <span class="leg-item"><i class="dot" style="background:#A855F7;"></i>RAM: <strong id="liveRamVal">--%</strong> <em class="peak-lbl">(pico <span id="peakRamVal">--</span>%)</em></span>
-              <span class="leg-item"><i class="dot" style="background:#22C55E;"></i>DISCO: <strong id="liveDiskVal">-- MB/s</strong> <em class="peak-lbl">(pico <span id="peakDiskVal">--</span>)</em></span>
-              <span class="leg-item"><i class="dot" style="background:#FF4F17;"></i>TEMP: <strong id="liveTempVal">N/D</strong> <em class="peak-lbl" id="liveTempSrc"></em></span>
+            <div class="header-actions">
+              <span id="physThrottleBadge" class="status-pill status-ok">SEM POWER THROTTLING</span>
+              <button id="btnRefreshPhysical" class="btn-secondary" type="button">Atualizar Sensores</button>
             </div>
           </div>
-          <div class="canvas-box">
+          <div class="grid-4">
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Clock Efetivo Real</div>
+              <div id="physClockVal" class="phys-val mono">-</div>
+              <div class="phys-sub">Frequencia instantanea CPU</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Detector Power Throttling</div>
+              <div id="physThrottleVal" class="phys-val mono">NORMAL</div>
+              <div class="phys-sub">Verifica trava eletrica (&lt; 0,75 GHz)</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Rotacao Ventoinha (Cooler)</div>
+              <div id="physFanVal" class="phys-val mono">-</div>
+              <div class="phys-sub" id="physFanSub">Sensor RPM placa/controlador</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Consumo CPU / GPU (Watts)</div>
+              <div id="physWattsVal" class="phys-val mono">-</div>
+              <div class="phys-sub" id="physWattsSub">Potencia instantanea medida</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="glass-card card-pad" id="scopeCard">
+          <div class="scope-header">
+            <div>
+              <div class="eyebrow mono"><span class="live-beacon" aria-hidden="true"></span><span>OSCILOSCOPIO DE TELEMETRIA (60 SEGUNDOS · 1 HZ)</span></div>
+              <div class="sel-desc">Leitura continua alinhada ao Gerenciador de Tarefas (% Utilizacao CPU, RAM, Disco MB/s e Temperatura)</div>
+            </div>
+            <div class="scope-legend mono">
+              <span class="leg-item"><i class="dot" style="background:#E8C15A;"></i>CPU: <strong id="liveCpuVal">--%</strong> <em class="peak-lbl">(pico <span id="peakCpuVal">--</span>%)</em></span>
+              <span class="leg-item"><i class="dot" style="background:#5EEAD4;"></i>RAM: <strong id="liveRamVal">--%</strong> <em class="peak-lbl">(pico <span id="peakRamVal">--</span>%)</em></span>
+              <span class="leg-item"><i class="dot" style="background:#E9F7D9;"></i>DISCO: <strong id="liveDiskVal">-- MB/s</strong> <em class="peak-lbl">(pico <span id="peakDiskVal">--</span>)</em></span>
+              <span class="leg-item"><i class="dot" style="background:#F97316;"></i>TEMP: <strong id="liveTempVal">N/D</strong> <em class="peak-lbl" id="liveTempSrc"></em></span>
+            </div>
+          </div>
+          <div class="glass-recessed canvas-box">
             <canvas id="mainScopeCanvas"></canvas>
           </div>
         </section>
       </section>
 
-      <!-- SLIDE 02: ENSAIO -->
-      <section class="slide-panel" id="slide-1" data-slide-index="1">
-        <div class="slide-header">
+      <!-- MODULO 02: INVENTARIO PROFUNDO & UPGRADE -->
+      <section class="slide-panel" id="slide-1">
+        <div class="slide-header glass-card">
           <div>
-            <div class="eyebrow mono" style="color:#22C55E;">MODULO 02 // CONFIGURACAO DE PROTOCOLO DE HOMOLOGACAO</div>
-            <h1 class="slide-title">Perfil da Estacao, Protocolo e Parametros de Ensaio</h1>
-            <p class="slide-sub">Selecione a topologia da maquina, o nivel de carga desejado e os modulos auxiliares antes de iniciar.</p>
+            <div class="eyebrow mono">MODULO 02 // INVENTARIO PROFUNDO (TI / GLPI) &amp; PLANEJAMENTO DE UPGRADE</div>
+            <h1 class="slide-title">Service Tag, Placa-Mae, Mapa de Slots de RAM, Monitores EDID e Drivers</h1>
+            <p class="slide-sub">Leitura real via SMBIOS, WMI e registro EDID sem necessidade de abrir o equipamento.</p>
           </div>
           <div class="header-actions">
-            <button id="btnStartBenchmark" class="btn-primary btn-cta-lg" type="button">INICIAR ENSAIO AGORA</button>
+            <button id="btnRefreshInv" class="btn-secondary" type="button">Atualizar Inventario</button>
           </div>
         </div>
 
-        <div class="grid-2-asym">
-          <div class="col-stack">
-            <section class="card" id="secEstacao">
-              <div class="section-label mono">1. TOPOLOGIA DA ESTACAO</div>
-              <div class="station-grid">
-                <button class="select-card" id="btnStationDesktop" data-station="Desktop" type="button">
-                  <div class="sel-head">
-                    <span class="mono sel-badge">ESTACAO FIXA</span>
-                    <span id="tagAutoDesktop" class="auto-tag mono hidden">DETECTADO</span>
-                  </div>
-                  <div class="sel-title">Desktop / Workstation</div>
-                  <div class="sel-desc">Limites termicos para gabinete torre/mini-PC, Multi-Abas expandido (25 abas) e GPU em resolucao dedicada.</div>
-                </button>
-                <button class="select-card" id="btnStationNotebook" data-station="Notebook" type="button">
-                  <div class="sel-head">
-                    <span class="mono sel-badge">PORTATIL</span>
-                    <span id="tagAutoNotebook" class="auto-tag mono hidden">DETECTADO</span>
-                  </div>
-                  <div class="sel-title">Notebook / Corporativo</div>
-                  <div class="sel-desc">Auditoria de saude de bateria (mWh/ciclos), monitoramento de throttling termico e perfil Multi-Abas (18 abas).</div>
-                </button>
-              </div>
-            </section>
-
-            <section class="card" id="secProtocolo">
-              <div class="section-label mono">2. PROTOCOLO DE EXECUCAO</div>
-              <div class="proto-grid">
-                <button class="select-card" id="btnModeRaioX" data-mode="Raio-X" type="button">
-                  <div class="sel-head">
-                    <span class="card-idx-pill mono" style="background:#06B6D4;color:#060607;">01 RAIO-X</span>
-                    <span class="mono muted">~5-7 SEG</span>
-                  </div>
-                  <div class="sel-title">Diagnostico Preventivo Rapido</div>
-                  <div class="sel-desc">Auditoria zero carga: CPU/RAM/SMART/Bateria, erros WHEA &amp; Windows 7 dias, rede, perifericos e conformidade TI.</div>
-                </button>
-                <button class="select-card active" id="btnModeCorp" data-mode="Corporativo" type="button">
-                  <div class="sel-head">
-                    <span class="card-idx-pill mono" style="background:#22C55E;color:#060607;">02 CORPORATIVO</span>
-                    <span class="mono muted">~6 MIN</span>
-                  </div>
-                  <div class="sel-title">Homologacao Corporativa</div>
-                  <div class="sel-desc">Navegador isolado multi-abas real, multitarefa Office/ERP, banda de RAM/Disco, cargas reais e FurMark 2 720p.</div>
-                </button>
-                <button class="select-card" id="btnModePesado" data-mode="Pesado" type="button">
-                  <div class="sel-head">
-                    <span class="card-idx-pill mono" style="background:#FF4F17;color:#FFFFFF;">03 BURN-IN</span>
-                    <span class="mono muted">12-15 MIN</span>
-                  </div>
-                  <div class="sel-title">Ensaio Intensivo / Estresse Maximo</div>
-                  <div class="sel-desc">Carga maxima sustentada CPU/RAM/Disco/GPU + FurMark 2 1080p em malha fechada. Provisiona o kit se necessario.</div>
-                </button>
-              </div>
-            </section>
-          </div>
-
-          <div class="col-stack">
-            <section class="card" id="secParametros">
-              <div class="section-label mono">3. PARAMETROS OPERACIONAIS</div>
-              <div class="field-row">
-                <label class="field-lbl" for="selDuracao">Duracao do Protocolo</label>
-                <select id="selDuracao" class="input-ctrl">
-                  <option value="0">Padrao do protocolo selecionado</option>
-                  <option value="3">Curto / Acelerado (3 min)</option>
-                  <option value="6">Corporativo Padrao (6 min)</option>
-                  <option value="12">Burn-in Padrao (12 min)</option>
-                  <option value="15">Burn-in Rigoroso (15 min)</option>
-                  <option value="30">Estresse Prolongado (30 min)</option>
-                </select>
-              </div>
-
-              <div class="check-stack" id="benchChecksWrap">
-                <label class="check-item"><input type="checkbox" id="chkQuick" /> <span>Modo Acelerado (<code>-Quick</code> — reduz janelas de estresse para validacao rapida)</span></label>
-                <label class="check-item"><input type="checkbox" id="chkPrepararTudo" /> <span>Provisionar ferramentas e massa pesada automaticamente caso ausentes</span></label>
-                <label class="check-item"><input type="checkbox" id="chkLimpeza" checked /> <span>Higienizacao segura de arquivos temporarios e caches antes do ensaio</span></label>
-                <label class="check-item check-indent"><input type="checkbox" id="chkOutrosUsuarios" checked /> <span>Incluir perfis de outros usuarios em <code>C:\Users\*</code> (requer Administrador)</span></label>
-                <label class="check-item"><input type="checkbox" id="chkEnergia" checked /> <span>Ativar plano de energia Alto Desempenho durante o ensaio</span></label>
-                <label class="check-item"><input type="checkbox" id="chkAbasReais" checked /> <span>Abrir sessao isolada de navegador multi-abas (somente Modo Corporativo)</span></label>
-                <label class="check-item"><input type="checkbox" id="chkFurMarkOficial" checked /> <span>Executar Geeks3D FurMark 2 portatil (quando disponivel)</span></label>
-              </div>
-
-              <div class="divider-line"></div>
-              <div class="section-label mono">4. IDENTIFICACAO DO ATIVO (SINCRONIZADO COM MODULO 04)</div>
-              <div class="grid-3-mini">
-                <div>
-                  <label class="field-lbl-sm" for="quickPatrimonio">Patrimonio</label>
-                  <input id="quickPatrimonio" class="input-ctrl" type="text" placeholder="Ex.: PAT-0142" />
-                </div>
-                <div>
-                  <label class="field-lbl-sm" for="quickSetor">Setor</label>
-                  <input id="quickSetor" class="input-ctrl" type="text" placeholder="Ex.: Engenharia" />
-                </div>
-                <div>
-                  <label class="field-lbl-sm" for="quickTecnico">Tecnico</label>
-                  <input id="quickTecnico" class="input-ctrl" type="text" placeholder="Responsavel" />
-                </div>
-              </div>
-            </section>
-          </div>
-        </div>
-      </section>
-
-      <!-- SLIDE 03: EXECUCAO AO VIVO -->
-      <section class="slide-panel" id="slide-2" data-slide-index="2">
-        <div class="slide-header">
-          <div>
-            <div class="eyebrow mono" style="color:#F97316;">MODULO 03 // CONSOLE EM TEMPO REAL &amp; PROGRESSO</div>
-            <h1 class="slide-title" id="jobTitleDisplay">Nenhuma execucao iniciada nesta sessao</h1>
-            <p class="slide-sub" id="jobPhaseDisplay">Configure e inicie um protocolo no Modulo 02 ou provisionamento no Modulo 04.</p>
-          </div>
-          <div class="header-actions">
-            <span id="jobElapsedBadge" class="hud-chip mono">00:00</span>
-            <span id="jobStateBadge" class="hud-chip mono">AGUARDANDO</span>
-            <button id="btnStopJob" class="btn-danger" type="button" disabled>INTERROMPER ENSAIO</button>
-          </div>
-        </div>
-
-        <section class="card progress-card">
-          <div class="prog-top mono">
-            <span id="jobProgressLabel">PROGRESSO DA OPERACAO</span>
-            <span id="jobProgressPct">0%</span>
-          </div>
-          <div class="meter-track meter-lg">
-            <div id="jobProgressBar" class="meter-fill" style="width:0%;background:#FF4F17;"></div>
-          </div>
-        </section>
-
-        <div id="jobDoneBanner" class="card banner-done hidden">
-          <div class="banner-done-left">
-            <div id="doneBannerTitle" class="sel-title">Execucao finalizada</div>
-            <div id="doneBannerDesc" class="sel-desc">Relatorio disponivel para visualizacao e exportacao em PDF dentro do aplicativo.</div>
-          </div>
-          <div class="header-actions">
-            <button id="btnOpenGeneratedReport" class="btn-primary hidden" type="button">ABRIR LAUDO GERADO</button>
-            <button id="btnPrintGeneratedReport" class="btn-secondary hidden" type="button">IMPRIMIR / PDF</button>
-            <button id="btnOpenDashboardFromDone" class="btn-secondary hidden" type="button">ABRIR DASHBOARD</button>
-          </div>
-        </div>
-
-        <div class="exec-split">
-          <section class="card mini-scope-card">
-            <div class="card-top">
-              <span class="card-idx mono" style="color:#F97316;">TELEMETRIA DURANTE O ENSAIO</span>
-              <span id="miniScopeStats" class="mono muted">CPU --% · RAM --%</span>
+        <div class="grid-2">
+          <article class="glass-card card-pad col-stack" id="secServiceTag">
+            <div class="row-between">
+              <span class="eyebrow mono">IDENTIDADE PATRIMONIAL &amp; BIOS</span>
+              <span id="invBiosBadge" class="status-pill status-info">...</span>
             </div>
-            <div class="canvas-box canvas-box-sm">
-              <canvas id="miniScopeCanvas"></canvas>
-            </div>
-          </section>
-
-          <section class="card console-card">
-            <div class="console-toolbar">
-              <div class="mono muted">CONSOLE DE EXECUCAO MOTOR POWERSHELL</div>
-              <div class="console-btns">
-                <button id="btnLogFilterAll" class="btn-tiny active" type="button">TODOS</button>
-                <button id="btnLogFilterWarn" class="btn-tiny" type="button">AVISOS E ERROS</button>
-                <button id="btnLogAutoScroll" class="btn-tiny active" type="button">AUTO-ROLAGEM</button>
-                <button id="btnCopyLog" class="btn-tiny" type="button">COPIAR LOG</button>
+            <div class="kv-grid">
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Fabricante / Modelo</div><div id="invVendorModel" class="kv-val">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Service Tag / Serial</div><div id="invServiceTag" class="kv-val mono">-</div></div>
+                <button id="btnCopyTag" class="btn-tiny" type="button">Copiar</button>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Placa-Mae (BaseBoard)</div><div id="invBoard" class="kv-val">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Versao e Data da BIOS</div><div id="invBios" class="kv-val mono">-</div></div>
               </div>
             </div>
-            <div id="consoleOutput" class="console-log mono">
-              <div class="log-line info">Aguardando inicio de ensaio ou provisionamento.</div>
+            <div class="glass-recessed kv-tile">
+              <div style="min-width:0;"><div class="kv-lbl">UUID do Equipamento</div><div id="invUuid" class="kv-val mono truncate">-</div></div>
+              <button id="btnCopyUuid" class="btn-tiny" type="button">Copiar UUID</button>
             </div>
-          </section>
-        </div>
-      </section>
-
-      <!-- SLIDE 04: KIT & REDE -->
-      <section class="slide-panel" id="slide-3" data-slide-index="3">
-        <div class="slide-header">
-          <div>
-            <div class="eyebrow mono" style="color:#A855F7;">MODULO 04 // PROVISIONAMENTO, UTILITARIOS, ATIVO &amp; REDE</div>
-            <h1 class="slide-title">Gerenciamento do Kit Portatil e Integracao Corporativa</h1>
-            <p class="slide-sub">Provisione ferramentas/massa pesada, acione utilitarios de laboratorio e configure diretorio central e webhooks.</p>
-          </div>
-          <div class="header-actions">
-            <button id="btnPrepararTudo" class="btn-primary" type="button">PROVISIONAR KIT COMPLETO (1 CLIQUE)</button>
-          </div>
-        </div>
-
-        <div class="grid-4">
-          <article class="card mini-stat">
-            <div class="card-idx mono" style="color:#A855F7;">FURMARK 2</div>
-            <div id="kitFurState" class="stat-val mono">...</div>
-            <div class="card-foot mono">ferramentas\FurMark</div>
           </article>
-          <article class="card mini-stat">
-            <div class="card-idx mono" style="color:#A855F7;">LIBREHARDWAREMONITOR</div>
-            <div id="kitLhmState" class="stat-val mono">...</div>
-            <div class="card-foot mono">ferramentas\LibreHardwareMonitor</div>
-          </article>
-          <article class="card mini-stat">
-            <div class="card-idx mono" style="color:#A855F7;">MASSA DE DADOS PESADA</div>
-            <div id="kitHeavyState" class="stat-val mono">...</div>
-            <div id="kitHeavyGb" class="card-foot mono">0.0 GB em arquivos_pesados\</div>
-          </article>
-          <article class="card mini-stat">
-            <div class="card-idx mono" style="color:#A855F7;">DRIVER TERMICO PAWNIO</div>
-            <div id="kitPawnState" class="stat-val mono">...</div>
-            <div class="card-foot mono">Sensores CPU Ring0 Windows 11</div>
+
+          <article class="glass-card card-pad col-stack" id="secRamSlots">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#5EEAD4;">MAPA SLOT-A-SLOT DE MEMORIA RAM</span>
+              <span id="invRamMaxBadge" class="status-pill status-info">-</span>
+            </div>
+            <div id="invRamSlotsList" class="slot-list">
+              <div class="glass-recessed phys-tile">Carregando slots fisicos...</div>
+            </div>
           </article>
         </div>
 
         <div class="grid-2">
-          <section class="card">
-            <div class="section-label mono">UTILITARIOS DE PROVISIONAMENTO E ANALISE</div>
-            <div class="util-grid">
-              <button id="btnPrepTools" class="btn-secondary" type="button">BAIXAR FERRAMENTAS PORTATEIS</button>
-              <button id="btnPrepHeavy" class="btn-secondary" type="button">GERAR / BAIXAR MASSA PESADA</button>
-              <button id="btnCopiarLocal" class="btn-secondary" type="button">COPIAR MASSA P/ C:\TESTEMAQUINAS_LOCAL</button>
-              <button id="btnOpenFurMarkGui" class="btn-secondary" type="button">ABRIR FURMARK 2 GUI</button>
-              <button id="btnOpenLhmGui" class="btn-secondary" type="button">ABRIR LIBREHARDWAREMONITOR</button>
-              <button id="btnInstallPawnIo" class="btn-secondary" type="button">INSTALAR DRIVER PAWNIO</button>
+          <article class="glass-card card-pad col-stack" id="secEdid">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#E8C15A;">MONITORES CONECTADOS (EDID &amp; DISPLAYS)</span>
+              <span id="invMonitorsBadge" class="status-pill status-info">-</span>
             </div>
-          </section>
+            <div class="glass-recessed table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Fabricante</th><th>Modelo EDID</th><th>Serial</th><th>Resolucao</th><th>Taxa</th></tr>
+                </thead>
+                <tbody id="invMonitorsBody">
+                  <tr><td colspan="5">Consultando monitores...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
 
-          <section class="card">
-            <div class="section-label mono">ATIVO CORPORATIVO E INTEGRACAO PERSISTENTE</div>
-            <div class="form-grid">
-              <div class="grid-3-mini">
-                <div>
-                  <label class="field-lbl-sm" for="cfgPatrimonio">Patrimonio</label>
-                  <input id="cfgPatrimonio" class="input-ctrl" type="text" placeholder="Ex.: PAT-0142" />
-                </div>
-                <div>
-                  <label class="field-lbl-sm" for="cfgSetor">Setor</label>
-                  <input id="cfgSetor" class="input-ctrl" type="text" placeholder="Ex.: Financeiro" />
-                </div>
-                <div>
-                  <label class="field-lbl-sm" for="cfgTecnico">Tecnico Padrao</label>
-                  <input id="cfgTecnico" class="input-ctrl" type="text" placeholder="Responsavel" />
-                </div>
-              </div>
-              <div>
-                <label class="field-lbl-sm" for="cfgPastaCentral">Diretorio Central UNC de Rede</label>
-                <input id="cfgPastaCentral" class="input-ctrl" type="text" placeholder="Ex.: \\SERVIDOR\FuryBench\Resultados" />
-              </div>
-              <div>
-                <label class="field-lbl-sm" for="cfgWebhookUrl">Webhook (Discord / Teams / Endpoint JSON)</label>
-                <input id="cfgWebhookUrl" class="input-ctrl" type="text" placeholder="https://..." />
-              </div>
-              <div>
-                <label class="field-lbl-sm" for="cfgUrlPesados">URL Alternativa de Pacote Pesado (Opcional)</label>
-                <input id="cfgUrlPesados" class="input-ctrl" type="text" placeholder="http://intranet/arquivos_pesados_v1.zip" />
-              </div>
-              <label class="check-item"><input type="checkbox" id="cfgAlertarSempre" /> <span>Notificar Webhook sempre ao concluir (mesmo sem alertas criticos)</span></label>
-              <div id="cfgFeedback" class="feedback-box mono hidden"></div>
-              <div class="form-actions">
-                <button id="btnTestWebhook" class="btn-secondary" type="button">TESTAR WEBHOOK</button>
-                <button id="btnSaveConfig" class="btn-primary" type="button">SALVAR CONFIGURACAO</button>
-              </div>
-              <div id="cfgPathNote" class="card-foot mono">Arquivo efetivo: scripts\furybench_config.json</div>
+          <article class="glass-card card-pad col-stack" id="secDrivers">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#E8C15A;">DRIVERS &amp; GERENCIADOR DE DISPOSITIVOS</span>
+              <span id="invPnpBadge" class="status-pill status-ok">-</span>
             </div>
-          </section>
+            <div id="invPnpErrorsBox" class="glass-recessed phys-tile hidden"></div>
+            <div class="glass-recessed table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Subsistema</th><th>Controlador</th><th>Versao</th><th>Data</th></tr>
+                </thead>
+                <tbody id="invDriversBody">
+                  <tr><td colspan="4">Consultando drivers...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
         </div>
       </section>
 
-      <!-- SLIDE 05: VISUALIZADOR INTEGRADO DE LAUDOS & DASHBOARD -->
-      <section class="slide-panel" id="slide-4" data-slide-index="4">
-        <div class="slide-header">
+      <!-- MODULO 03: REDE & WI-FI -->
+      <section class="slide-panel" id="slide-2">
+        <div class="slide-header glass-card">
           <div>
-            <div class="eyebrow mono" style="color:#06B6D4;">MODULO 05 // REPOSITORIO E VISUALIZADOR INTEGRADO DE LAUDOS</div>
-            <h1 class="slide-title">Laudos Tecnicos Individuais e Dashboard Consolidado</h1>
-            <p class="slide-sub">Visualize os relatorios gerados em resultados\ diretamente no aplicativo ou exporte em PDF.</p>
+            <div class="eyebrow mono">MODULO 03 // REDE CORPORATIVA, AUDITORIA WI-FI &amp; QUALIDADE</div>
+            <h1 class="slide-title">MAC Address, VPN, Banda Wi-Fi (2,4 vs 5 GHz), Jitter e Perda de Pacotes</h1>
+            <p class="slide-sub">Diagnostico real da placa de rede, servidores DNS, clientes VPN e estabilidade ate Gateway/Internet.</p>
           </div>
           <div class="header-actions">
-            <button id="btnRefreshReports" class="btn-secondary" type="button">ATUALIZAR LISTA</button>
-            <button id="btnOpenResultsFolder" class="btn-secondary" type="button">ABRIR PASTA RESULTADOS</button>
+            <button id="btnRefreshNet" class="btn-secondary" type="button">Atualizar Rede</button>
+            <button id="btnRunNetQuality" class="btn-primary" type="button">Executar Teste de Jitter e Perda</button>
           </div>
         </div>
 
+        <div class="grid-2">
+          <article class="glass-card card-pad col-stack" id="secNetCard">
+            <div class="row-between">
+              <span class="eyebrow mono">FICHA COMPLETA DE REDE &amp; VPN</span>
+              <span id="netLinkBadge" class="status-pill status-info">-</span>
+            </div>
+            <div class="kv-grid">
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Adaptador Principal</div><div id="netAdapterName" class="kv-val">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">MAC Address</div><div id="netMacVal" class="kv-val mono">-</div></div>
+                <button id="btnCopyMac" class="btn-tiny" type="button">Copiar</button>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">IPv4 / Gateway Padrao</div><div id="netIpGw" class="kv-val mono">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Servidores DNS Ativos</div><div id="netDnsVal" class="kv-val mono">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Adaptadores VPN Detectados</div><div id="netVpnVal" class="kv-val">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Proxy Corporativo</div><div id="netProxyVal" class="kv-val">-</div></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="glass-card card-pad col-stack" id="secWifiAudit">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#5EEAD4;">AUDITORIA WI-FI (BANDA, PADRAO E SINAL)</span>
+              <span id="wifiBadge" class="status-pill status-info">-</span>
+            </div>
+            <div class="kv-grid">
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">SSID / Padrao Radio</div><div id="wifiSsidStd" class="kv-val">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Banda / Canal</div><div id="wifiBandCh" class="kv-val mono">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Intensidade de Sinal</div><div id="wifiSigVal" class="kv-val mono">-</div></div>
+              </div>
+              <div class="glass-recessed kv-tile">
+                <div><div class="kv-lbl">Taxa Recepção / Transmissão</div><div id="wifiRatesVal" class="kv-val mono">-</div></div>
+              </div>
+            </div>
+            <div id="wifiNoteBox" class="glass-recessed phys-tile sel-desc">-</div>
+          </article>
+        </div>
+
+        <article class="glass-card card-pad col-stack" id="secNetQuality">
+          <div class="row-between">
+            <span class="eyebrow mono" style="color:#E8C15A;">TESTE DE QUALIDADE (LATENCIA, JITTER, PERDA DE PACOTES E DNS)</span>
+            <span id="netQualityBadge" class="status-pill status-info">AGUARDANDO MEDICAO</span>
+          </div>
+          <div class="grid-4">
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Gateway Interno</div>
+              <div id="qGwLat" class="phys-val mono">-</div>
+              <div id="qGwInfo" class="phys-sub">Acione o teste para medir</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Destino Externo (1.1.1.1)</div>
+              <div id="qExtLat" class="phys-val mono">-</div>
+              <div id="qExtInfo" class="phys-sub">6 pacotes ICMP reais</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Resolucao DNS Externa</div>
+              <div id="qDnsMs" class="phys-val mono">-</div>
+              <div class="phys-sub">Tempo real de consulta DNS</div>
+            </div>
+            <div class="glass-recessed phys-tile">
+              <div class="phys-lbl">Veredito de Estabilidade</div>
+              <div id="qVerdict" class="phys-val">-</div>
+              <div id="qTestedAt" class="phys-sub">Pronto para validacao</div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- MODULO 04: BANCADA PERIFERICOS -->
+      <section class="slide-panel" id="slide-3">
+        <div class="slide-header glass-card">
+          <div>
+            <div class="eyebrow mono">MODULO 04 // CHECKLIST FISICO DE BANCADA (NOTEBOOK / DESKTOP)</div>
+            <h1 class="slide-title">Inspecao de Webcam, Microfone, Audio Estereo, Tela e Teclado</h1>
+            <p class="slide-sub">Valide os perifericos fisicos antes da entrega ao colaborador e vincule o resultado ao laudo.</p>
+          </div>
+          <div class="header-actions">
+            <div style="min-width:190px;">
+              <div class="row-between" style="font-size:12px;font-weight:700;margin-bottom:4px;">
+                <span>Progresso</span>
+                <span id="benchProgressTxt" class="mono">0 / 5 VALIDADOS</span>
+              </div>
+              <div class="meter-track"><div id="benchProgressBar" class="meter-fill" style="width:0%;background:#E8C15A;"></div></div>
+            </div>
+            <button id="btnSaveBenchCheck" class="btn-primary" type="button">Salvar Checklist para o Laudo</button>
+          </div>
+        </div>
+
+        <div id="benchFeedback" class="feedback-box mono hidden"></div>
+
+        <div class="grid-2">
+          <article class="glass-card card-pad col-stack" id="secWebcam">
+            <div class="row-between">
+              <span class="eyebrow mono">01 // WEBCAM</span>
+              <span id="st-cam" class="status-pill status-info">PENDENTE</span>
+            </div>
+            <div class="glass-recessed webcam-box">
+              <video id="webcamVideo" autoplay playsinline muted class="hidden"></video>
+              <div id="webcamPlaceholder">
+                <div class="sel-title">Camera em Espera</div>
+                <div id="webcamMsg" class="sel-desc">Clique em "Iniciar Camera" para validar imagem e foco.</div>
+              </div>
+            </div>
+            <div class="row-between">
+              <div class="header-actions">
+                <button id="btnStartCam" class="btn-primary" type="button">Iniciar Camera</button>
+                <button id="btnStopCam" class="btn-secondary" type="button">Encerrar</button>
+              </div>
+              <div class="header-actions">
+                <button class="btn-check btn-tiny" data-item="cam" data-val="ok" type="button">Aprovar</button>
+                <button class="btn-check btn-tiny" data-item="cam" data-val="fail" type="button">Reprovar</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="glass-card card-pad col-stack" id="secMic">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#5EEAD4;">02 // MICROFONE (MEDIDOR VU REAL)</span>
+              <span id="st-mic" class="status-pill status-info">PENDENTE</span>
+            </div>
+            <div class="glass-recessed mic-box">
+              <div class="row-between">
+                <span class="sel-title">Nivel de Captacao</span>
+                <span id="micDbTxt" class="mono muted">Em espera</span>
+              </div>
+              <div class="meter-track meter-lg"><div id="micVuBar" class="meter-fill" style="width:0%;background:#E8C15A;"></div></div>
+              <div id="micHint" class="sel-desc">Acione "Testar Microfone" para medir a entrada real de audio.</div>
+            </div>
+            <div class="row-between">
+              <div class="header-actions">
+                <button id="btnTestMic" class="btn-primary" type="button">Testar Microfone</button>
+                <button id="btnStopMic" class="btn-secondary" type="button">Parar</button>
+              </div>
+              <div class="header-actions">
+                <button class="btn-check btn-tiny" data-item="mic" data-val="ok" type="button">Aprovar</button>
+                <button class="btn-check btn-tiny" data-item="mic" data-val="fail" type="button">Reprovar</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="glass-card card-pad col-stack" id="secAudio">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#E8C15A;">03 // AUDIO ESTEREO (ALTO-FALANTES L / R)</span>
+              <span id="st-audio" class="status-pill status-info">PENDENTE</span>
+            </div>
+            <div class="sel-desc">Sinal sonoro calibrado via Web Audio API separado por canal esquerdo e direito.</div>
+            <div class="header-actions">
+              <button class="btn-tone btn-secondary" data-pan="-1" type="button">Tocar Esquerdo (L)</button>
+              <button class="btn-tone btn-secondary" data-pan="1" type="button">Tocar Direito (R)</button>
+              <button class="btn-tone btn-primary" data-pan="0" type="button">Tocar Ambos</button>
+            </div>
+            <div class="row-between">
+              <span id="audioStatusTxt" class="mono muted">Canal em repouso</span>
+              <div class="header-actions">
+                <button class="btn-check btn-tiny" data-item="audio" data-val="ok" type="button">Aprovar</button>
+                <button class="btn-check btn-tiny" data-item="audio" data-val="fail" type="button">Reprovar</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="glass-card card-pad col-stack" id="secScreen">
+            <div class="row-between">
+              <span class="eyebrow mono" style="color:#FB923C;">04 // TELA (DEAD PIXEL) &amp; 05 // TECLADO / USB</span>
+              <span id="st-screen" class="status-pill status-info">TELA: PENDENTE</span>
+            </div>
+            <div class="swatch-row">
+              <button class="btn-swatch" data-color="#FFFFFF" style="background:#FFFFFF;" title="Branco" type="button"></button>
+              <button class="btn-swatch" data-color="#000000" style="background:#000000;" title="Preto" type="button"></button>
+              <button class="btn-swatch" data-color="#EF4444" style="background:#EF4444;" title="Vermelho" type="button"></button>
+              <button class="btn-swatch" data-color="#22C55E" style="background:#22C55E;" title="Verde" type="button"></button>
+              <button class="btn-swatch" data-color="#2563EB" style="background:#2563EB;" title="Azul" type="button"></button>
+              <button id="btnFullScreenTest" class="btn-primary" type="button">Abrir Tela Cheia (ESC sai)</button>
+            </div>
+            <div class="glass-recessed kbd-box">
+              <span class="sel-title" style="font-size:12.5px;">Tela sem manchas / dead pixels:</span>
+              <div class="header-actions">
+                <button class="btn-check btn-tiny" data-item="screen" data-val="ok" type="button">Aprovar</button>
+                <button class="btn-check btn-tiny" data-item="screen" data-val="fail" type="button">Reprovar</button>
+              </div>
+            </div>
+            <div class="glass-recessed kbd-box">
+              <div>
+                <div class="sel-title" style="font-size:12.5px;">Teclado, Touchpad e Portas USB:</div>
+                <div id="kbdTestReadout" class="sel-desc mono">Pressione teclas nesta aba para validar (<span id="kbdCount">0</span> teclas)</div>
+              </div>
+              <div class="header-actions">
+                <span id="st-kbd" class="status-pill status-info">PENDENTE</span>
+                <button class="btn-check btn-tiny" data-item="kbd" data-val="ok" type="button">Aprovar</button>
+                <button class="btn-check btn-tiny" data-item="kbd" data-val="fail" type="button">Reprovar</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- MODULO 05: ENSAIO & EXECUCAO -->
+      <section class="slide-panel" id="slide-4">
+        <div class="slide-header glass-card">
+          <div>
+            <div class="eyebrow mono">MODULO 05 // PROTOCOLOS DE HOMOLOGACAO &amp; CONSOLE AO VIVO</div>
+            <h1 class="slide-title" id="jobTitleDisplay">Selecao de Protocolo e Execucao Integrada</h1>
+            <p class="slide-sub" id="jobPhaseDisplay">Configure a topologia e o protocolo desejado para iniciar o ensaio.</p>
+          </div>
+          <div class="header-actions">
+            <span id="jobElapsedBadge" class="hud-chip mono">00:00</span>
+            <span id="jobStateBadge" class="hud-chip mono">AGUARDANDO</span>
+            <button id="btnStopJob" class="btn-danger" type="button" disabled>Interromper Ensaio</button>
+            <button id="btnStartBenchmark" class="btn-primary" type="button">Iniciar Ensaio Agora</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="glass-card card-pad col-stack" id="secProtocolo">
+            <div class="section-label mono">1. TOPOLOGIA DA ESTACAO</div>
+            <div class="grid-2">
+              <button class="select-tile active" id="btnStationDesktop" type="button">
+                <div class="row-between">
+                  <span class="mono" style="font-size:12px;color:#E8C15A;font-weight:700;">FIXA</span>
+                  <span id="tagAutoDesktop" class="status-pill status-ok hidden">DETECTADO</span>
+                </div>
+                <div class="sel-title">Desktop / Workstation</div>
+              </button>
+              <button class="select-tile" id="btnStationNotebook" type="button">
+                <div class="row-between">
+                  <span class="mono" style="font-size:12px;color:#5EEAD4;font-weight:700;">PORTATIL</span>
+                  <span id="tagAutoNotebook" class="status-pill status-ok hidden">DETECTADO</span>
+                </div>
+                <div class="sel-title">Notebook Corporativo</div>
+              </button>
+            </div>
+
+            <div class="section-label mono" style="margin-top:4px;">2. PROTOCOLO DE EXECUCAO</div>
+            <div class="col-stack">
+              <button class="select-tile" id="btnModeRaioX" type="button">
+                <div class="row-between"><span class="sel-title">01 · Diagnostico Rapido (Raio-X)</span><span class="status-pill status-info">~5-7 SEG</span></div>
+                <div class="sel-desc">Hardware, SMART, Inventario, Rede/Wi-Fi, WHEA 7d e Compliance sem carga termica.</div>
+              </button>
+              <button class="select-tile active" id="btnModeCorp" type="button">
+                <div class="row-between"><span class="sel-title">02 · Homologacao Corporativa</span><span class="status-pill status-ok">~6 MIN</span></div>
+                <div class="sel-desc">Navegador isolado multi-abas, Office/ERP, banda RAM/Disco e FurMark 2 720p.</div>
+              </button>
+              <button class="select-tile" id="btnModePesado" type="button">
+                <div class="row-between"><span class="sel-title">03 · Ensaio Intensivo (Burn-in)</span><span class="status-pill status-warn">12-15 MIN</span></div>
+                <div class="sel-desc">Estresse maximo sustentado CPU/RAM/Disco/GPU + FurMark 2 1080p com provisionamento automatico.</div>
+              </button>
+            </div>
+
+            <div class="section-label mono" style="margin-top:4px;">3. PARAMETROS OPERACIONAIS</div>
+            <select id="selDuracao" class="input-ctrl">
+              <option value="0">Duracao padrao do protocolo selecionado</option>
+              <option value="3">Curto / Acelerado (3 min)</option>
+              <option value="6">Corporativo Padrao (6 min)</option>
+              <option value="12">Burn-in Padrao (12 min)</option>
+              <option value="15">Burn-in Rigoroso (15 min)</option>
+              <option value="30">Estresse Prolongado (30 min)</option>
+            </select>
+
+            <div class="check-stack" id="benchChecksWrap">
+              <label class="check-item"><input type="checkbox" id="chkQuick" /> <span>Modo Acelerado (-Quick)</span></label>
+              <label class="check-item"><input type="checkbox" id="chkPrepararTudo" /> <span>Provisionar ferramentas e massa pesada automaticamente se ausentes</span></label>
+              <label class="check-item"><input type="checkbox" id="chkLimpeza" checked /> <span>Higienizacao segura de arquivos temporarios antes do ensaio</span></label>
+              <label class="check-item check-indent"><input type="checkbox" id="chkOutrosUsuarios" checked /> <span>Incluir perfis de outros usuarios em C:\Users\* (requer Admin)</span></label>
+              <label class="check-item"><input type="checkbox" id="chkEnergia" checked /> <span>Ativar plano de energia Alto Desempenho durante o ensaio</span></label>
+              <label class="check-item"><input type="checkbox" id="chkAbasReais" checked /> <span>Sessao isolada de navegador multi-abas (Modo Corporativo)</span></label>
+              <label class="check-item"><input type="checkbox" id="chkFurMarkOficial" checked /> <span>Executar Geeks3D FurMark 2 portatil (quando disponivel)</span></label>
+            </div>
+          </div>
+
+          <div class="col-stack">
+            <section class="glass-card card-pad col-stack">
+              <div class="row-between mono" style="font-size:12px;font-weight:700;">
+                <span>PROGRESSO DA OPERACAO</span>
+                <span id="jobProgressPct">0%</span>
+              </div>
+              <div class="meter-track meter-lg"><div id="jobProgressBar" class="meter-fill" style="width:0%;background:#E8C15A;"></div></div>
+            </section>
+
+            <div id="jobDoneBanner" class="glass-card banner-done hidden col-stack">
+              <div>
+                <div id="doneBannerTitle" class="sel-title">Execucao finalizada</div>
+                <div id="doneBannerDesc" class="sel-desc">Relatorio pronto para visualizacao integrada no Modulo 06.</div>
+              </div>
+              <div class="header-actions">
+                <button id="btnOpenGeneratedReport" class="btn-primary hidden" type="button">Abrir Laudo no Modulo 06</button>
+                <button id="btnOpenDashboardFromDone" class="btn-secondary hidden" type="button">Abrir Dashboard</button>
+              </div>
+            </div>
+
+            <section class="glass-card card-pad">
+              <div class="row-between" style="margin-bottom:6px;">
+                <span class="eyebrow mono"><span class="live-beacon" aria-hidden="true"></span><span>TELEMETRIA DURANTE O ENSAIO</span></span>
+                <span id="miniScopeStats" class="mono muted">CPU --% · RAM --%</span>
+              </div>
+              <div class="glass-recessed canvas-box canvas-box-sm">
+                <canvas id="miniScopeCanvas"></canvas>
+              </div>
+            </section>
+
+            <section class="glass-card card-pad col-stack">
+              <div class="row-between">
+                <span class="eyebrow mono">CONSOLE TECNICO AO VIVO</span>
+                <div class="header-actions">
+                  <button id="btnLogFilterAll" class="btn-tiny active" type="button">Todos</button>
+                  <button id="btnLogFilterWarn" class="btn-tiny" type="button">Avisos e Erros</button>
+                  <button id="btnLogAutoScroll" class="btn-tiny active" type="button">Auto-Rolagem</button>
+                  <button id="btnCopyLog" class="btn-tiny" type="button">Copiar Log</button>
+                </div>
+              </div>
+              <div id="consoleOutput" class="console-log mono">
+                <div class="log-line info">Aguardando inicio de ensaio ou provisionamento.</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- MODULO 06: KIT & VISUALIZADOR DE LAUDOS -->
+      <section class="slide-panel" id="slide-5">
+        <div class="slide-header glass-card">
+          <div>
+            <div class="eyebrow mono">MODULO 06 // PROVISIONAMENTO &amp; VISUALIZADOR DE LAUDOS</div>
+            <h1 class="slide-title">Utilitarios do Kit e Laudos HTML</h1>
+          </div>
+          <div class="header-actions">
+            <button id="btnPrepararTudo" class="btn-primary" type="button">Provisionar Kit Completo (1 Clique)</button>
+            <button id="btnRefreshReports" class="btn-secondary" type="button">Atualizar Laudos</button>
+            <button id="btnOpenResultsFolder" class="btn-secondary" type="button">Abrir Pasta Resultados</button>
+          </div>
+        </div>
+
+        <div class="grid-4">
+          <article class="glass-card card-pad"><div class="eyebrow mono">FURMARK 2</div><div id="kitFurState" class="card-headline mono">...</div><div class="card-foot muted">ferramentas\FurMark</div></article>
+          <article class="glass-card card-pad"><div class="eyebrow mono">LIBREHARDWAREMONITOR</div><div id="kitLhmState" class="card-headline mono">...</div><div class="card-foot muted">ferramentas\LibreHardwareMonitor</div></article>
+          <article class="glass-card card-pad"><div class="eyebrow mono">MASSA DE DADOS</div><div id="kitHeavyState" class="card-headline mono">...</div><div id="kitHeavyGb" class="card-foot muted">0.0 GB em arquivos_pesados\</div></article>
+          <article class="glass-card card-pad"><div class="eyebrow mono">DRIVER PAWNIO</div><div id="kitPawnState" class="card-headline mono">...</div><div class="card-foot muted">Sensores Ring0 Windows 11</div></article>
+        </div>
+
+        <section class="glass-card card-pad col-stack" id="secKitUtils">
+          <div class="section-label mono">UTILITARIOS DE LABORATORIO</div>
+          <div class="util-grid">
+            <button id="btnPrepTools" class="btn-secondary" type="button">Baixar Ferramentas Portateis</button>
+            <button id="btnPrepHeavy" class="btn-secondary" type="button">Gerar / Baixar Massa Pesada</button>
+            <button id="btnCopiarLocal" class="btn-secondary" type="button">Copiar Massa p/ C:\TesteMaquinas_Local</button>
+            <button id="btnOpenFurMarkGui" class="btn-secondary" type="button">Abrir FurMark 2 GUI</button>
+            <button id="btnOpenLhmGui" class="btn-secondary" type="button">Abrir LibreHardwareMonitor</button>
+            <button id="btnInstallPawnIo" class="btn-secondary" type="button">Instalar Driver PawnIO</button>
+          </div>
+        </section>
+
         <div class="reports-layout">
-          <aside class="reports-sidebar card">
-            <input id="reportFilterInput" class="input-ctrl" type="text" placeholder="Filtrar por maquina ou patrimonio..." />
-            <button id="btnSelectDashboard" class="rep-item rep-dashboard" type="button" disabled>
+          <aside class="glass-card reports-sidebar">
+            <input id="reportFilterInput" class="input-ctrl" type="text" placeholder="Filtrar laudo..." />
+            <button id="btnSelectDashboard" class="rep-item" type="button" disabled>
               <div class="rep-head">
-                <span class="mono" style="color:#06B6D4;">PAINEL GERAL</span>
+                <span class="mono" style="color:#E8C15A;">PAINEL GERAL</span>
                 <span id="dashStatusTag" class="mono muted">AUSENTE</span>
               </div>
-              <div class="rep-title">Dashboard Consolidado da Frota</div>
+              <div class="sel-title" style="font-size:12.5px;">Dashboard Consolidado da Frota</div>
               <div class="rep-meta mono">DASHBOARD_FURYBENCH.html</div>
             </button>
             <div id="reportsList" class="reports-list"></div>
           </aside>
 
-          <div class="reports-viewer card">
+          <div class="glass-card reports-viewer">
             <div class="viewer-toolbar">
-              <div id="viewerTitle" class="mono viewer-title">Nenhum laudo selecionado</div>
+              <div id="viewerTitle" class="mono sel-title truncate">Nenhum laudo selecionado</div>
               <div class="header-actions">
-                <button id="btnPrintReport" class="btn-primary" type="button" disabled>IMPRIMIR / EXPORTAR PDF</button>
-                <button id="btnOpenReportExt" class="btn-secondary" type="button" disabled>ABRIR NO NAVEGADOR</button>
+                <button id="btnOpenReportExt" class="btn-primary" type="button" disabled>Abrir no Navegador</button>
               </div>
             </div>
             <div id="viewerEmpty" class="viewer-empty">
-              <div class="sel-title">Nenhum laudo HTML encontrado ou selecionado</div>
-              <p class="slide-sub">Execute o Diagnostico Rapido (Raio-X) ou um protocolo completo para gerar um laudo tecnico nesta maquina.</p>
-              <button id="btnRunRaioXFromViewer" class="btn-primary" type="button">EXECUTAR DIAGNOSTICO RAPIDO (RAIO-X 5s)</button>
+              <div class="sel-title">Nenhum laudo HTML encontrado nesta estacao</div>
+              <p class="slide-sub">Execute o Diagnostico Rapido (Raio-X) ou um protocolo completo para gerar o relatorio.</p>
+              <button id="btnRunRaioXFromViewer" class="btn-primary" type="button">Executar Diagnostico Rapido (Raio-X 5s)</button>
             </div>
             <iframe id="reportFrame" class="report-frame hidden" title="Visualizador de Laudo FURYBENCH PRO"></iframe>
           </div>
@@ -466,17 +691,43 @@
 
     </main>
 
-    <!-- FOOTER SLIDE PAGINATION -->
-    <footer class="hud-footer">
-      <div class="footer-left mono muted">
-        FURYBENCH PRO v5.0 // Estetica Technical HUD · Atalhos: Ctrl+F (Busca) · Alt+Setas (Slides)
+    <!-- RODAPE CINETICO INTERATIVO -->
+    <footer class="hud-footer glass-card">
+      <button id="footerKineticBtn" class="footer-kinetic-wrap" type="button" title="Clique para alternar indicador de telemetria ao vivo">
+        <span class="live-beacon" aria-hidden="true"></span>
+        <span class="footer-kinetic-stage">
+          <span id="footerKineticText" class="footer-kinetic-text mono">FURYBENCH PRO · Telemetria Corporativa 1 Hz</span>
+        </span>
+      </button>
+
+      <div id="footerMarquee" class="footer-marquee" aria-label="Esteira interativa de telemetria">
+        <div id="footerMarqueeTrack" class="footer-marquee-track mono">
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="cpu">CPU --% · -- GHz</button>
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="ram">RAM -- / -- GB</button>
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="disk">DISCO -- MB/s</button>
+          <button type="button" class="ticker-chip" data-jump-slide="1" data-slot="tag">TAG --</button>
+          <button type="button" class="ticker-chip" data-jump-slide="2" data-slot="net">LINK --</button>
+          <button type="button" class="ticker-chip" data-jump-slide="4" data-slot="keys">ATALHOS: Ctrl+F · Alt+Setas</button>
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="cpu2" aria-hidden="true">CPU --% · -- GHz</button>
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="ram2" aria-hidden="true">RAM -- / -- GB</button>
+          <button type="button" class="ticker-chip" data-jump-slide="0" data-slot="disk2" aria-hidden="true">DISCO -- MB/s</button>
+          <button type="button" class="ticker-chip" data-jump-slide="1" data-slot="tag2" aria-hidden="true">TAG --</button>
+          <button type="button" class="ticker-chip" data-jump-slide="2" data-slot="net2" aria-hidden="true">LINK --</button>
+          <button type="button" class="ticker-chip" data-jump-slide="4" data-slot="keys2" aria-hidden="true">ATALHOS: Ctrl+F · Alt+Setas</button>
+        </div>
       </div>
+
       <div class="footer-nav">
-        <button id="btnPrevSlide" class="btn-secondary" type="button">&lt; ANTERIOR</button>
-        <span id="footerSlideIndicator" class="mono slide-counter">SLIDE 01 / 05</span>
-        <button id="btnNextSlide" class="btn-secondary" type="button">PROXIMO &gt;</button>
+        <button id="btnPrevSlide" class="btn-secondary" type="button">&lt; Anterior</button>
+        <span id="footerSlideIndicator" class="mono" style="font-weight:700;">MODULO 01 / 06</span>
+        <button id="btnNextSlide" class="btn-secondary" type="button">Proximo &gt;</button>
       </div>
     </footer>
+  </div>
+
+  <!-- OVERLAY TELA CHEIA DEAD PIXEL -->
+  <div id="screenOverlay" class="screen-overlay hidden" style="background:#FFFFFF;">
+    <div class="screen-overlay-hint">Clique para alternar cores · Pressione ESC para sair da tela cheia</div>
   </div>
 
   <script src="/app.js"></script>
